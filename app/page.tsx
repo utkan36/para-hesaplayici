@@ -1,5 +1,6 @@
 "use client";
 
+import MobileNavigation from "./mobile-navigation";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { compareContributionTimingTotals, type ContributionTimingWinner } from "../lib/contribution-timing";
 import { getTodayIso, getYesterdayIso, subtractYearsIso } from "../lib/dates";
@@ -3469,15 +3470,7 @@ export default function Home() {
 
       {result && <FeedbackPanel tool={indexCode.toLowerCase()} />}
 
-      {result && (
-        <nav className="mobile-lab-navigation" aria-label="Mobil finans laboratuvarı menüsü">
-          <button onClick={() => document.getElementById("top")?.scrollIntoView({ behavior: "smooth" })} type="button"><span aria-hidden="true">⌂</span><strong>Hesapla</strong></button>
-          <button aria-pressed={analysisView === "overview"} className={analysisView === "overview" ? "active" : ""} onClick={() => selectAnalysisView("overview")} type="button"><span aria-hidden="true">◎</span><strong>Özet</strong></button>
-          <button aria-pressed={analysisView === "savings"} className={analysisView === "savings" ? "active" : ""} disabled={!SAVINGS_INDEX_CODES.includes(indexCode)} onClick={() => selectAnalysisView("savings")} type="button"><span aria-hidden="true">+</span><strong>Birikim</strong></button>
-          <button aria-pressed={analysisView === "portfolio"} className={analysisView === "portfolio" ? "active" : ""} disabled={!SAVINGS_INDEX_CODES.includes(indexCode)} onClick={() => selectAnalysisView("portfolio")} type="button"><span aria-hidden="true">◫</span><strong>Portföy</strong></button>
-          <button aria-pressed={analysisView === "tools"} className={analysisView === "tools" ? "active" : ""} onClick={() => selectAnalysisView("tools")} type="button"><span aria-hidden="true">↗</span><strong>Araçlar</strong></button>
-        </nav>
-      )}
+      <MobileNavigation current="/" />
 
       <footer>
         <div>

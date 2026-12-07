@@ -70,7 +70,7 @@ export default function PurchaseDecisionCalculator() {
           {fields.map((field) => (
             <label key={field.name}>
               <span>{field.label}</span>
-              <input name={field.name} min={field.min} max={"max" in field ? field.max : undefined} step={field.step} type="number" required />
+              <input inputMode={field.name === "months" ? "numeric" : "decimal"} name={field.name} min={field.min} max={"max" in field ? field.max : undefined} step={field.step} type="number" required />
             </label>
           ))}
           <label>
