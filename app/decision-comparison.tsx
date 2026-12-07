@@ -51,7 +51,7 @@ export default function DecisionComparison({ current, alternative, basis, differ
     trackAnalyticsEvent("decision_report_opened", report.tool, "calculator_result");
     if (measureConversion && !reportOpened.current) {
       reportOpened.current = true;
-      trackAnalyticsEvent("decision_result_reported", report.tool, "calculator_result");
+      trackAnalyticsEvent("decision_result_reported", report.tool, "calculator_result", "calculator");
     }
   }
 

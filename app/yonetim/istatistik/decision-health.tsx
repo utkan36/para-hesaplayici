@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { decisionStages, decisionTools, type DecisionAnalyticsRow } from "../../../lib/decision-analytics";
 import type { DataHealthRow } from "../../../lib/data-health";
 
 type Counts = Record<string, number>;
@@ -19,7 +20,18 @@ const steps = [
   ["scenario_report_printed", "Yazdırma isteği"],
 ] as const;
 
-export default function DecisionHealth({ counts }: { counts: Counts }) {
+const deviceLabels = { mobile: "Dar ekran", desktop: "Geniş ekran" } as const;
+const breakdownColumns = [
+  [decisionStages.calculation_started, "calculation_started", "calculator"],
+  [decisionStages.decision_result_ready, "decision_result_ready", "calculator"],
+  [decisionStages.decision_result_reported, "decision_result_reported", "calculator"],
+  ["Araçtan kayıt", "scenario_saved", "calculator"],
+  ["Rapordan kayıt", "scenario_saved", "report"],
+  [decisionStages.decision_completed, "decision_completed", "calculator"],
+  [decisionStages.scenario_report_printed, "scenario_report_printed", "report"],
+] as const;
+
+export default function DecisionHealth({ counts, devices }: { counts: Counts; devices: DecisionAnalyticsRow[] }) {
   const [health, setHealth] = useState<{ checkedAt: string; rows: DataHealthRow[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -49,6 +61,29 @@ export default function DecisionHealth({ counts }: { counts: Counts }) {
             <div key={key}><span>{label}</span><strong>{format.format(counts[key] ?? 0)}</strong></div>
           ))}
         </div>
+      </section>
+      <section className="stats-panel">
+        <div><span>Son 30 gün</span><h2>Ekran boyutuna göre karar adımları</h2></div>
+        <p>Dar ekran, olay anında 720 px ve altıdır. Tablo, ölçümün başladığı tarihten itibaren olay sayılarını gösterir. Bir rapor bağlantısını alan kişi de rapordan kayıt veya yazdırma başlatabilir.</p>
+        {devices.length > 0 ? (
+          <div className="stats-table"><table>
+            <thead><tr><th scope="col">Araç</th><th scope="col">Ekran</th>{breakdownColumns.map(([label]) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+            <tbody>
+              {Object.entries(decisionTools).flatMap(([tool, label]) =>
+                Object.entries(deviceLabels).map(([device, deviceLabel]) => (
+                  <tr key={`${tool}-${device}`}>
+                    <th scope="row">{label}</th><td>{deviceLabel}</td>
+                    {breakdownColumns.map(([column, eventType, surface]) => (
+                      <td key={column}>{format.format(devices.find((row) =>
+                        row.tool === tool && row.device === device && row.event_type === eventType && row.surface === surface,
+                      )?.total ?? 0)}</td>
+                    ))}
+                  </tr>
+                )),
+              )}
+            </tbody>
+          </table></div>
+        ) : <p>Bu dönemde ekran boyutu kaydedilen karar etkinliği yok.</p>}
       </section>
       <section className="stats-panel">
         <div className="stats-panel-heading">

@@ -28,7 +28,7 @@ export default function PurchaseDecisionCalculator() {
     const number = (field: string) => Number(data.get(field));
     const months = number("months");
     const residualValue = number("residualValue");
-    trackAnalyticsEvent("calculation_started", "purchase_decision", "seo_landing");
+    trackAnalyticsEvent("calculation_started", "purchase_decision", "seo_landing", "calculator");
     try {
       const input = {
         price: number("price"), residualValue, months,
@@ -42,7 +42,7 @@ export default function PurchaseDecisionCalculator() {
       };
       setResult({ ...input, ...comparison, stress });
       setError("");
-      setResultVersion((version) => version + 1); trackAnalyticsEvent("decision_result_ready", "purchase", "calculator_result"); trackAnalyticsEvent("calculation_completed", "purchase_decision", "seo_landing");
+      setResultVersion((version) => version + 1); trackAnalyticsEvent("decision_result_ready", "purchase", "calculator_result", "calculator"); trackAnalyticsEvent("calculation_completed", "purchase_decision", "seo_landing");
     } catch (caught) {
       setResult(null);
       setError(caught instanceof Error ? caught.message : "Hesaplama tamamlanamadı.");

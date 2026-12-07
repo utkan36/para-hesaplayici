@@ -920,3 +920,52 @@ test("shows pilot quota and historical usage only to the owner", async () => {
   assert.equal(report.remaining, 7);
   assert.equal(report.settings.brand, "Pilot");
 });
+
+test("records decision dimensions separately and preserves legacy analytics", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { readdir, readFile } = await import("node:fs/promises");
+  const worker = await loadWorker();
+  const db = new DatabaseSync(":memory:");
+  try {
+    const directory = new URL("../drizzle/", import.meta.url);
+    const migrations = (await readdir(directory)).filter((name) => name.endsWith(".sql")).sort();
+    const decisionMigration = "0006_decision_device_analytics.sql";
+    for (const name of migrations.filter((name) => name < decisionMigration)) db.exec(await readFile(new URL(name, directory), "utf8"));
+    db.exec("INSERT INTO analytics_events (event_type, category, source, occurred_at) VALUES ('calculation_started', 'salary', 'seo_landing', unixepoch())");
+    db.exec(await readFile(new URL(decisionMigration, directory), "utf8"));
+    const analyticsEnv = {
+      ...env, OWNER_EMAIL: "owner@example.test",
+      DB: {
+        prepare(sql) {
+          const statement = db.prepare(sql);
+          return {
+            all: async () => ({ results: statement.all() }),
+            bind: (...args) => ({ run: async () => statement.run(...args) }),
+          };
+        },
+      },
+    };
+    const post = async (payload) => worker.fetch(new Request("http://localhost/api/analytics", {
+      method: "POST", body: JSON.stringify(payload), headers: { "content-type": "application/json" },
+    }), analyticsEnv, ctx);
+    const event = { eventType: "calculation_started", category: "debt_refinance", source: "seo_landing", surface: "calculator", device: "mobile", amount: 123456 };
+    assert.equal((await post(event)).status, 201);
+    assert.equal((await post({ ...event, device: "123456" })).status, 201);
+    assert.equal((await post({ eventType: "scenario_saved", category: "purchase", source: "decision_report", surface: "report", device: "desktop" })).status, 201);
+    assert.equal((await post(null)).status, 400);
+    const statsUrl = "http://localhost/api/admin/stats";
+    assert.equal((await worker.fetch(new Request(statsUrl), analyticsEnv, ctx)).status, 403);
+    const response = await worker.fetch(new Request(statsUrl, {
+      headers: { "oai-authenticated-user-email": "owner@example.test" },
+    }), analyticsEnv, ctx);
+    const stats = await response.json();
+    assert.equal(stats.decisionCounts.calculation_started, 3);
+    assert.deepEqual(stats.decisionDevices, [
+      { tool: "purchase", surface: "report", device: "desktop", event_type: "scenario_saved", total: 1 },
+      { tool: "refinance", surface: "calculator", device: "mobile", event_type: "calculation_started", total: 1 },
+    ]);
+    assert.doesNotMatch(JSON.stringify(db.prepare("SELECT * FROM analytics_events").all()), /123456/);
+  } finally {
+    db.close();
+  }
+});

@@ -43,6 +43,13 @@
       "when": 1794460808043,
       "tag": "0005_absurd_forgotten_one",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796674442547,
+      "tag": "0006_decision_device_analytics",
+      "breakpoints": true
     }
   ]
 }

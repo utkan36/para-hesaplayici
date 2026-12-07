@@ -6,6 +6,7 @@ import "./stats.css";
 import PilotProposal from "./pilot-proposal";
 import PilotUsage from "./pilot-usage";
 import DecisionHealth from "./decision-health";
+import type { DecisionAnalyticsRow } from "../../../lib/decision-analytics";
 
 type WidgetLeadStage = "new" | "contacted" | "proposal" | "won" | "lost";
 type WidgetLead = { id: number; email: string; company: string; website: string | null; role: string; tool: string; plan: string; message: string | null; stage: WidgetLeadStage; sales_notes: string | null; follow_up_at: number | null; last_contacted_at: number | null; created_at: number; updated_at: number };
@@ -16,6 +17,7 @@ type StatsPayload = {
   featureRetention: Record<string, { enrolled: number; returned: number }>;
   featureUsage: Record<string, { firstUses: number; returns: number }>;
   decisionCounts: Record<string, number>;
+  decisionDevices: DecisionAnalyticsRow[];
   daily: Array<{ day: string; visits: number; starts: number; calculations: number; failures: number; shares: number; arrivals: number; conversions: number }>;
   sources: Array<{ source: string; total: number }>;
   visitorSegments: Record<string, number>;
@@ -131,7 +133,7 @@ export default function StatisticsPage() {
         <tbody>{data.organicSearch.map((row) => <tr key={row.category}><th scope="row">{row.category}</th><td>{row.visits}</td><td>{row.completed}</td></tr>)}</tbody>
       </table></div> : <p className="stats-empty">Ölçülen organik oturum henüz yok.</p>}
     </section>
-    <DecisionHealth counts={data.decisionCounts} />
+    <DecisionHealth counts={data.decisionCounts} devices={data.decisionDevices ?? []} />
     <PilotUsage />
     <section className="stats-panel"><div><span>Ticari sinyal</span><h2>İçerik Stüdyosu ve Creator Pro</h2></div><div className="stats-feedback"><article><span>İçerik çıktısı</span><strong>{data.totals.content_exported ?? 0}</strong></article><article><span>Pro talebi</span><strong>{data.totals.pro_interest ?? 0}</strong></article><article><span>Talep / çıktı</span><strong>%{((data.totals.content_exported ?? 0) > 0 ? (data.totals.pro_interest ?? 0) / (data.totals.content_exported ?? 1) * 100 : 0).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}</strong></article></div></section>
     <section className="stats-panel"><div><span>Ticari dönüşüm</span><h2>Creator Pro hunisi</h2></div><div className="commercial-funnel"><article><span>1</span><div><small>Fiyat sayfası</small><strong>{pricingViews}</strong></div></article><i>→</i><article><span>2</span><div><small>Markalı demo</small><strong>{proDemos}</strong></div></article><i>→</i><article><span>3</span><div><small>Paket aksiyonu</small><strong>{pricingActions}</strong></div></article><i>→</i><article className="qualified"><span>4</span><div><small>E-posta bırakan</small><strong>{leadCount}</strong></div></article></div><p className="commercial-funnel-note">Fiyat sayfasından iletişim bırakan kullanıcıya dönüşüm: <strong>%{leadRate.toLocaleString("tr-TR", { maximumFractionDigits: 1 })}</strong>. Bu oran yeterli trafik oluşmadan ürün–pazar uyumu kanıtı sayılmaz.</p><div className="commercial-breakdown"><div><h3>Paket tercihi</h3>{countBy("plan").length > 0 ? countBy("plan").map(([name, total]) => <p key={name}><span>{name}</span><strong>{total}</strong></p>) : <small>Henüz veri yok.</small>}</div><div><h3>Kullanıcı profili</h3>{countBy("role").length > 0 ? countBy("role").map(([name, total]) => <p key={name}><span>{name}</span><strong>{total}</strong></p>) : <small>Henüz veri yok.</small>}</div></div></section>

@@ -5,6 +5,9 @@ export const analyticsEvents = sqliteTable("analytics_events", {
   eventType: text("event_type").notNull(),
   category: text("category").notNull(),
   source: text("source").notNull().default("direct"),
+  decisionTool: text("decision_tool"),
+  decisionSurface: text("decision_surface"),
+  decisionDevice: text("decision_device"),
   occurredAt: integer("occurred_at", { mode: "timestamp" }).notNull(),
 }, (table) => [
   index("idx_analytics_events_occurred_at").on(table.occurredAt),

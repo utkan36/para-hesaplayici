@@ -1,3 +1,4 @@
+import type { DecisionSurface } from "../lib/decision-analytics";
 import { searchReferrer } from "../lib/search-referrer";
 
 export type AnalyticsEventType = "page_view" | "seo_page_view" | "seo_tool_opened" | "guide_choice" | "calculation_started" | "calculation_completed" | "calculation_failed" | "opportunity_completed" | "share_started" | "shared_link_opened" | "shared_link_converted" | "content_exported" | "pro_interest" | "pro_demo_used" | "pricing_cta_clicked" | "campaign_opened" | "campaign_copy" | "campaign_studio_opened" | "campaign_completed" | "campaign_content_created" | "campaign_shared" | "widget_demo_used" | "widget_embed_copied" | "widget_quote_started" | "widget_quote_submitted" | "scenario_saved" | "scenario_opened" | "scenario_compared" | "scenario_deleted" | "scenario_backup_exported" | "scenario_backup_imported" | "scenario_pinned" | "scenario_note_saved" | "scenario_report_printed" | "decision_report_opened" | "decision_report_copied" | "decision_result_ready" | "decision_result_reported" | "decision_completed" | "feature_used" | "feature_returned" | "feature_cohort_started" | "feature_cohort_returned" | "organic_session_started" | "organic_session_completed";
@@ -30,7 +31,7 @@ export function appendCampaignAttribution(url: URL) {
 }
 
 export function trackCampaignEvent(eventType: "campaign_studio_opened" | "campaign_completed" | "campaign_content_created" | "campaign_shared") {
-  if (typeof window === "undefined") return;
+  if (analyticsSuppressed()) return;
   const campaign = new URLSearchParams(window.location.search).get("utm_campaign");
   if (!campaign) return;
   if (eventType === "campaign_completed" || eventType === "campaign_studio_opened") {
@@ -42,7 +43,7 @@ export function trackCampaignEvent(eventType: "campaign_studio_opened" | "campai
 }
 
 export function trackPageView() {
-  if (typeof window === "undefined") return;
+  if (analyticsSuppressed()) return;
   trackOrganicSession(false);
   const viewKey = `${SESSION_VIEW_KEY}:${window.location.pathname}`;
   if (window.sessionStorage.getItem(viewKey)) return;
@@ -81,9 +82,28 @@ function trackOrganicSession(completed: boolean) {
   }
 }
 
-export function trackAnalyticsEvent(eventType: AnalyticsEventType, category: string, source = "direct") {
+const analyticsOffKey = "para-hesaplayici-analytics-off";
+
+function analyticsSuppressed() {
+  if (typeof window === "undefined") return true;
+  const mode = new URLSearchParams(window.location.search).get("analytics");
+  try {
+    if (mode === "off") window.localStorage.setItem(analyticsOffKey, "1");
+    if (mode === "on") window.localStorage.removeItem(analyticsOffKey);
+    return mode === "off" || window.localStorage.getItem(analyticsOffKey) === "1";
+  } catch {
+    return mode === "off";
+  }
+}
+
+export function trackAnalyticsEvent(eventType: AnalyticsEventType, category: string, source = "direct", decisionSurface?: DecisionSurface) {
+  if (analyticsSuppressed()) return;
   if (eventType === "calculation_completed" || eventType === "opportunity_completed") trackOrganicSession(true);
-  const body = JSON.stringify({ eventType, category, source });
+  const dimensions = decisionSurface ? {
+    surface: decisionSurface,
+    device: window.matchMedia("(max-width: 720px)").matches ? "mobile" : "desktop",
+  } : {};
+  const body = JSON.stringify({ eventType, category, source, ...dimensions });
   void fetch("/api/analytics", {
     body,
     headers: { "content-type": "application/json" },
