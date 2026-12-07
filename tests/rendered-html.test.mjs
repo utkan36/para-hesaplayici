@@ -902,23 +902,62 @@ test("publishes the new opportunity-cost guide with a canonical URL and calculat
   assert.match(await sitemap.text(), /\/finans-rehberi\/simdi-almak-mi-parayi-ayirmak-mi/);
 });
 
-test("shows pilot quota and historical usage only to the owner", async () => {
+test("keeps legacy pilot quota while reporting accepted opens across 30 UTC days", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { readFile } = await import("node:fs/promises");
   const worker = await loadWorker();
-  const month = new Date().toISOString().slice(0, 7);
-  const url = "http://localhost/api/admin/widget-pilot-usage?license=pilot-test";
-  const pilotEnv = {
-    ...env,
-    OWNER_EMAIL: "owner@example.com",
-    WIDGET_PILOT_LICENSES: JSON.stringify({ "pilot-test": { origin: "https://partner.example", tool: "salary", brand: "Pilot", color: "#176b4d", monthlyQuota: 10, expiresAt: "2099-01-01T00:00:00Z" } }),
-    DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [{ month, opens: 3 }] }) }) }) },
-  };
-  assert.equal((await worker.fetch(new Request(url), pilotEnv, ctx)).status, 403);
-  const response = await worker.fetch(new Request(url, { headers: { "oai-authenticated-user-email": pilotEnv.OWNER_EMAIL } }), pilotEnv, ctx);
-  assert.equal(response.status, 200);
-  const report = await response.json();
-  assert.equal(report.active, true);
-  assert.equal(report.remaining, 7);
-  assert.equal(report.settings.brand, "Pilot");
+  const db = new DatabaseSync(":memory:");
+  const today = new Date();
+  const day = today.toISOString().slice(0, 10);
+  const month = day.slice(0, 7);
+  const daysAgo = (days) => new Date(today.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+  try {
+    db.exec(await readFile(new URL("../drizzle/0005_absurd_forgotten_one.sql", import.meta.url), "utf8"));
+    db.prepare("INSERT INTO widget_pilot_usage VALUES (?, ?, ?)").run("pilot-test", month, 3);
+    db.exec(await readFile(new URL("../drizzle/0007_widget_pilot_daily_usage.sql", import.meta.url), "utf8"));
+    const addDay = db.prepare("INSERT INTO widget_pilot_daily_usage VALUES (?, ?, ?)");
+    addDay.run("pilot-test", daysAgo(29), 2);
+    addDay.run("pilot-test", daysAgo(30), 5);
+    addDay.run("other-pilot", day, 26);
+    const pilotEnv = {
+      ...env,
+      OWNER_EMAIL: "owner@example.com",
+      WIDGET_PILOT_LICENSES: JSON.stringify({
+        "pilot-test": { origin: "https://partner.example", tool: "salary", brand: "Pilot", color: "#176b4d", monthlyQuota: 4, expiresAt: "2099-01-01T00:00:00Z" },
+        "first-open": { origin: "https://partner.example", tool: "salary", brand: "Yeni Pilot", color: "#176b4d", monthlyQuota: 4, expiresAt: "2099-01-01T00:00:00Z" },
+      }),
+      DB: { prepare(sql) {
+        const statement = db.prepare(sql);
+        return { bind: (...args) => ({
+          all: async () => ({ results: statement.all(...args) }),
+          run: async () => ({ meta: statement.run(...args) }),
+        }) };
+      } },
+    };
+    const widget = (id) => new Request(`http://localhost/widget?license=${id}`, {
+      headers: { accept: "text/html", referer: "https://partner.example/", "sec-fetch-dest": "iframe" },
+    });
+    assert.equal((await worker.fetch(widget("pilot-test"), pilotEnv, ctx)).status, 200);
+    assert.equal((await worker.fetch(widget("pilot-test"), pilotEnv, ctx)).status, 429);
+    assert.equal((await worker.fetch(widget("first-open"), pilotEnv, ctx)).status, 200);
+    assert.equal(db.prepare("SELECT opens FROM widget_pilot_daily_usage WHERE license_id = 'first-open'").get().opens, 1);
+
+    const url = "http://localhost/api/admin/widget-pilot-usage?license=pilot-test";
+    assert.equal((await worker.fetch(new Request(url), pilotEnv, ctx)).status, 403);
+    const response = await worker.fetch(new Request(url, { headers: { "oai-authenticated-user-email": pilotEnv.OWNER_EMAIL } }), pilotEnv, ctx);
+    assert.equal(response.status, 200);
+    const report = await response.json();
+    assert.equal(report.active, true);
+    assert.equal(report.opens, 4);
+    assert.equal(report.remaining, 0);
+    assert.equal(report.settings.brand, "Pilot");
+    assert.deepEqual(report.period, {
+      startDay: daysAgo(29), endDay: day, opens: 3,
+      days: [{ day, opens: 1 }, { day: daysAgo(29), opens: 2 }],
+    });
+  } finally {
+    db.close();
+  }
 });
 
 test("records decision dimensions separately and preserves legacy analytics", async () => {

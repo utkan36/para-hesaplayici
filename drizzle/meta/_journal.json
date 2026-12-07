@@ -50,6 +50,13 @@
       "when": 1796674442547,
       "tag": "0006_decision_device_analytics",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796674859125,
+      "tag": "0007_widget_pilot_daily_usage",
+      "breakpoints": true
     }
   ]
 }

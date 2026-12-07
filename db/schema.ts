@@ -66,4 +66,12 @@ export const widgetPilotUsage = sqliteTable("widget_pilot_usage", {
   licenseId: text("license_id").notNull(),
   month: text("month").notNull(),
   opens: integer("opens").notNull(),
+  lastOpenDay: text("last_open_day"),
 }, (table) => [primaryKey({ columns: [table.licenseId, table.month] })]);
+
+
+export const widgetPilotDailyUsage = sqliteTable("widget_pilot_daily_usage", {
+  licenseId: text("license_id").notNull(),
+  day: text("day").notNull(),
+  opens: integer("opens").notNull(),
+}, (table) => [primaryKey({ columns: [table.licenseId, table.day] })]);

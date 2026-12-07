@@ -74,11 +74,13 @@ const worker = {
         return new Response("Widget bu alan adı için etkin değil.", { status: 403, headers });
       }
 
-      const month = now.toISOString().slice(0, 7);
+      const day = now.toISOString().slice(0, 10);
+      const month = day.slice(0, 7);
       const reserved = await env.DB.prepare(`
-        INSERT INTO widget_pilot_usage (license_id, month, opens) VALUES (?, ?, 1)
-        ON CONFLICT (license_id, month) DO UPDATE SET opens = opens + 1 WHERE opens < ?
-      `).bind(licenseId, month, license.monthlyQuota).run();
+        INSERT INTO widget_pilot_usage (license_id, month, opens, last_open_day) VALUES (?, ?, 1, ?)
+        ON CONFLICT (license_id, month) DO UPDATE SET opens = opens + 1, last_open_day = excluded.last_open_day
+        WHERE opens < ?
+      `).bind(licenseId, month, day, license.monthlyQuota).run();
       if (!reserved.meta.changes) {
         headers.set("Content-Security-Policy", `frame-ancestors ${license.origin}`);
         return new Response("Widget’ın bu ayki açılış kotası doldu.", { status: 429, headers });
@@ -100,15 +102,37 @@ const worker = {
       const id = url.searchParams.get("license") ?? "";
       if (!pilotIdPattern.test(id)) return Response.json({ error: "invalid_license" }, { status: 400 });
       const now = new Date();
-      const month = now.toISOString().slice(0, 7);
+      const endDay = now.toISOString().slice(0, 10);
+      const month = endDay.slice(0, 7);
+      const startDay = new Date(now.getTime() - 29 * 86_400_000).toISOString().slice(0, 10);
       const settings = readPilotLicense(env.WIDGET_PILOT_LICENSES, id, null);
-      const usage = await env.DB.prepare(
-        "SELECT month, opens FROM widget_pilot_usage WHERE license_id = ? ORDER BY month DESC LIMIT 12"
-      ).bind(id).all<{ month: string; opens: number }>();
-      const opens = usage.results.find((row) => row.month === month)?.opens ?? 0;
+      const { results } = await env.DB.prepare(`
+        WITH monthly AS (
+          SELECT month AS period, opens FROM widget_pilot_usage WHERE license_id = ?1
+          ORDER BY month DESC LIMIT 12
+        )
+        SELECT 'month' AS bucket, period, opens FROM monthly
+        UNION ALL
+        SELECT 'day' AS bucket, day AS period, opens FROM widget_pilot_daily_usage
+        WHERE license_id = ?1 AND day BETWEEN ?2 AND ?3
+        ORDER BY period DESC
+      `).bind(id, startDay, endDay).all<{ bucket: "month" | "day"; period: string; opens: number }>();
+      const usage: { month: string; opens: number }[] = [];
+      const days: { day: string; opens: number }[] = [];
+      for (const row of results) {
+        if (row.bucket === "month") usage.push({ month: row.period, opens: row.opens });
+        else days.push({ day: row.period, opens: row.opens });
+      }
+      const opens = usage.find((row) => row.month === month)?.opens ?? 0;
       return Response.json({
         license: id,
-        usage: usage.results,
+        usage,
+        period: {
+          startDay,
+          endDay,
+          opens: days.reduce((sum, row) => sum + row.opens, 0),
+          days,
+        },
         month,
         opens,
         settings,

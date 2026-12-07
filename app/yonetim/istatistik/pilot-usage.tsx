@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 type Report = {
   license: string;
   usage: Array<{ month: string; opens: number }>;
+  period: { startDay: string; endDay: string; opens: number; days: Array<{ day: string; opens: number }> };
   month: string;
   opens: number;
   settings: { brand: string; origin: string; expiresAt: string; monthlyQuota: number; tool: string } | null;
@@ -12,6 +13,8 @@ type Report = {
   remaining: number | null;
 };
 
+const measurement = "Günlük ölçüm devreye alındıktan sonra kotadan karşılanan iframe açılışları sayılır. Hesap tamamlama ve iletişim talebi bu raporda ölçülmez.";
+const dateFormat = new Intl.DateTimeFormat("tr-TR", { dateStyle: "medium", timeZone: "UTC" });
 const numbers = new Intl.NumberFormat("tr-TR");
 const tools: Record<string, string> = { refinance: "Borç yapılandırma", salary: "Maaş alım gücü", deposit: "Mevduat getirisi" };
 
@@ -40,13 +43,17 @@ export default function PilotUsage() {
 
   async function copyReport() {
     if (!report) return;
-    const history = report.usage.map((row) => `${row.month} · ${numbers.format(row.opens)} açılış`);
-    if (!report.usage.some((row) => row.month === report.month)) history.unshift(`${report.month} · 0 açılış`);
+    const { settings, period } = report;
     const lines = [
-      `Para Hesaplayıcı · Widget kullanım raporu`,
-      report.settings?.brand ?? report.license,
-      ...history,
-      ...(report.remaining === null ? [] : [`Bu ay kalan açılış kotası: ${numbers.format(report.remaining)}`]),
+      "Para Hesaplayıcı · 30 günlük widget kullanım özeti",
+      settings?.brand ?? "Kurumsal widget",
+      ...(settings ? [`${settings.origin} · ${tools[settings.tool]}`] : []),
+      `Dönem (UTC): ${dateFormat.format(new Date(period.startDay))} – ${dateFormat.format(new Date(period.endDay))}`,
+      `Dönemde kaydedilen açılış: ${numbers.format(period.opens)}`,
+      ...(settings && report.remaining !== null
+        ? [`Aylık kota (${report.month}, UTC): ${numbers.format(settings.monthlyQuota)} · Kalan: ${numbers.format(report.remaining)}`]
+        : []),
+      measurement,
     ];
     try {
       await navigator.clipboard.writeText(lines.join("\n"));
@@ -68,16 +75,26 @@ export default function PilotUsage() {
         {report.settings ? (
           <p>{report.settings.origin} · {tools[report.settings.tool]} · {report.active ? "Etkin" : "Süresi dolmuş"} · Bitiş {new Intl.DateTimeFormat("tr-TR", { dateStyle: "medium", timeZone: "Europe/Istanbul" }).format(new Date(report.settings.expiresAt))}</p>
         ) : <p>Bu kimlik için lisans ayarı bulunamadı. Varsa önceki kullanım kayıtları aşağıda görünür.</p>}
+        <p>{dateFormat.format(new Date(report.period.startDay))} – {dateFormat.format(new Date(report.period.endDay))} (UTC). Bugünün verisi gün içinde artabilir.</p>
+        <p>{measurement}</p>
         <div className="stats-feedback">
+          <article><span>30 günde kaydedilen açılış</span><strong>{numbers.format(report.period.opens)}</strong></article>
           <article><span>{report.month} açılışları</span><strong>{numbers.format(report.opens)}</strong></article>
           <article><span>Aylık kota</span><strong>{report.settings ? numbers.format(report.settings.monthlyQuota) : "—"}</strong></article>
           <article><span>Kalan kota</span><strong>{report.remaining === null ? "—" : numbers.format(report.remaining)}</strong></article>
         </div>
+        {report.period.days.length > 0 && <details>
+          <summary>Günlük açılış kayıtları</summary>
+          <div className="stats-table"><table>
+            <thead><tr><th scope="col">Gün (UTC)</th><th scope="col">Açılış</th></tr></thead>
+            <tbody>{report.period.days.map((row) => <tr key={row.day}><td>{dateFormat.format(new Date(row.day))}</td><td>{numbers.format(row.opens)}</td></tr>)}</tbody>
+          </table></div>
+        </details>}
         {report.usage.length > 0 && <div className="stats-table"><table>
           <thead><tr><th scope="col">Ay (UTC)</th><th scope="col">Açılış</th></tr></thead>
           <tbody>{report.usage.map((row) => <tr key={row.month}><td>{row.month}</td><td>{numbers.format(row.opens)}</td></tr>)}</tbody>
         </table></div>}
-        <button className="stats-export-button" type="button" onClick={() => void copyReport()}>Kullanım özetini kopyala</button>
+        <button className="stats-export-button" type="button" onClick={() => void copyReport()}>30 günlük müşteri özetini kopyala</button>
       </>}
       <p role="status">{status}</p>
     </section>

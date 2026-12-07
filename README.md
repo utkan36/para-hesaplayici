@@ -132,5 +132,8 @@ origin üzerinde açın ve iframe’e `referrerpolicy="strict-origin"` ekleyin.
 
 Kota, UTC takvim ayında kabul edilen iframe açılışlarını sayar. Mevcut yönetici
 oturumu ile `GET /api/admin/widget-pilot-usage?license=ornek-pilot` üzerinden
-son 12 kayıtlı ayın açılış sayıları alınabilir. Hesap girdileri bu kayıtta tutulmaz.
+son 12 kayıtlı ayın açılış sayıları ve bugünü içeren son 30 UTC gününün günlük
+kayıtları alınabilir. Günlük sayım, ilgili veritabanı geçişiyle başlar. Yönetim
+panelinden 30 günlük müşteri özeti kopyalanabilir. Hesap girdileri ve iletişim
+talepleri bu kullanım sayacına kaydedilmez.
 Lisansı devre dışı bırakmak için ilgili anahtarı ortam ayarından kaldırın.
