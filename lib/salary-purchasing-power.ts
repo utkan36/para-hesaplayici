@@ -28,3 +28,15 @@ export function calculateSalaryPurchasingPower(oldSalary: number, currentSalary:
     outcome: monthlyDifference > epsilon ? "gained" : monthlyDifference < -epsilon ? "lost" : "preserved",
   };
 }
+
+export const firstSalaryPeriod = "2005-02";
+export const defaultSalaryPeriod = "2022-01";
+
+export function isSalaryPeriod(period: string, lastPeriod: string) {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(period) && period >= firstSalaryPeriod && period <= lastPeriod;
+}
+
+export function salaryMonthsForYear(year: string, lastPeriod: string) {
+  return Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, "0"))
+    .filter((month) => isSalaryPeriod(`${year}-${month}`, lastPeriod));
+}
