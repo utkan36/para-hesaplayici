@@ -120,10 +120,16 @@ indekslenen bir JSON nesnesidir. Kimliği müşteriye özel ve benzersiz seçin.
     "brand": "Örnek Marka",
     "color": "#176b4d",
     "monthlyQuota": 1000,
+    "startsAt": "2026-12-02T00:00:00Z",
     "expiresAt": "2027-01-01T00:00:00Z"
   }
 }
 ```
+
+Yönetim panelinde müşteri adayını açıp **30 günlük pilot kurulumu hazırla**
+formundan lisans kaydını ve iframe kodunu oluşturabilirsiniz. JSON kaydını
+mevcut lisans nesnesine ekleyin. `startsAt` isteğe bağlıdır. Belirtilirse
+lisans bu UTC anından itibaren, `expiresAt` anına kadar kabul edilir.
 
 Araç seçenekleri `refinance`, `salary` ve `deposit`. Alan adı HTTPS origin
 olarak, yol ve sondaki eğik çizgi olmadan girilir. Widget’ı

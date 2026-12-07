@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { pilotToolLabels, type PilotLicense } from "../../../lib/widget-pilot";
 
 type Report = {
   license: string;
@@ -8,15 +9,15 @@ type Report = {
   period: { startDay: string; endDay: string; opens: number; days: Array<{ day: string; opens: number }> };
   month: string;
   opens: number;
-  settings: { brand: string; origin: string; expiresAt: string; monthlyQuota: number; tool: string } | null;
+  settings: PilotLicense | null;
   active: boolean;
+  scheduled: boolean;
   remaining: number | null;
 };
 
 const measurement = "Günlük ölçüm devreye alındıktan sonra kotadan karşılanan iframe açılışları sayılır. Hesap tamamlama ve iletişim talebi bu raporda ölçülmez.";
 const dateFormat = new Intl.DateTimeFormat("tr-TR", { dateStyle: "medium", timeZone: "UTC" });
 const numbers = new Intl.NumberFormat("tr-TR");
-const tools: Record<string, string> = { refinance: "Borç yapılandırma", salary: "Maaş alım gücü", deposit: "Mevduat getirisi" };
 
 export default function PilotUsage() {
   const [id, setId] = useState("");
@@ -47,7 +48,7 @@ export default function PilotUsage() {
     const lines = [
       "Para Hesaplayıcı · 30 günlük widget kullanım özeti",
       settings?.brand ?? "Kurumsal widget",
-      ...(settings ? [`${settings.origin} · ${tools[settings.tool]}`] : []),
+      ...(settings ? [`${settings.origin} · ${pilotToolLabels[settings.tool]}`] : []),
       `Dönem (UTC): ${dateFormat.format(new Date(period.startDay))} – ${dateFormat.format(new Date(period.endDay))}`,
       `Dönemde kaydedilen açılış: ${numbers.format(period.opens)}`,
       ...(settings && report.remaining !== null
@@ -73,7 +74,7 @@ export default function PilotUsage() {
       {report && <>
         <h3>{report.settings?.brand ?? report.license}</h3>
         {report.settings ? (
-          <p>{report.settings.origin} · {tools[report.settings.tool]} · {report.active ? "Etkin" : "Süresi dolmuş"} · Bitiş {new Intl.DateTimeFormat("tr-TR", { dateStyle: "medium", timeZone: "Europe/Istanbul" }).format(new Date(report.settings.expiresAt))}</p>
+          <p>{report.settings.origin} · {pilotToolLabels[report.settings.tool]} · {report.active ? "Etkin" : report.scheduled ? "Başlangıç bekleniyor" : "Süresi dolmuş"} · Bitiş {new Intl.DateTimeFormat("tr-TR", { dateStyle: "medium", timeZone: "Europe/Istanbul" }).format(new Date(report.settings.expiresAt))}</p>
         ) : <p>Bu kimlik için lisans ayarı bulunamadı. Varsa önceki kullanım kayıtları aşağıda görünür.</p>}
         <p>{dateFormat.format(new Date(report.period.startDay))} – {dateFormat.format(new Date(report.period.endDay))} (UTC). Bugünün verisi gün içinde artabilir.</p>
         <p>{measurement}</p>

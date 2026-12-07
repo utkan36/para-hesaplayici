@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { normalizePilotOrigin, pilotToolLabels as pilotTools } from "../../../lib/widget-pilot";
 
 const money = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" });
 const numbers = new Intl.NumberFormat("tr-TR");
-const pilotTools = { refinance: "Borç yapılandırma", salary: "Maaş alım gücü", deposit: "Mevduat getirisi" };
 
 export default function PilotProposal({ company, website, requestedTool }: {
   company: string;
@@ -22,11 +22,8 @@ export default function PilotProposal({ company, website, requestedTool }: {
     const installation = Number(fields.get("installation"));
     const pilot = Number(fields.get("pilot"));
     const rawOrigin = String(fields.get("origin") ?? "").trim();
-    let origin: URL;
-    try {
-      origin = new URL(rawOrigin);
-      if (origin.protocol !== "https:" || origin.origin !== rawOrigin.replace(/\/$/, "") || origin.hostname.includes("*")) throw new Error();
-    } catch {
+    const origin = normalizePilotOrigin(rawOrigin);
+    if (!origin) {
       setStatus("Alan adını https://ornek.com biçiminde, sayfa yolu olmadan gir.");
       return;
     }
@@ -43,7 +40,7 @@ Merhaba,
 ${company} için 30 günlük ücretli pilot teklifimizi aşağıda paylaşıyoruz.
 
 • Hesaplayıcı: ${pilotTools[tool as keyof typeof pilotTools]}
-• Kurulum adresi: ${origin.origin}
+• Kurulum adresi: ${origin}
 • Kapsam: Bir hesaplayıcı, marka adı ve renk uyarlaması, iframe kurulum desteği ve dönem sonu kullanım özeti.
 • Kota: UTC takvim ayı başına ${numbers.format(quota)} widget açılışı.
 • Bir defalık kurulum bedeli: ${money.format(installation)}

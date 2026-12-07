@@ -1,6 +1,6 @@
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
-import { canOpenPilot, pilotIdPattern, readPilotLicense } from "../lib/widget-pilot";
+import { canOpenPilot, isPilotActive, pilotIdPattern, readPilotLicense } from "../lib/widget-pilot";
 import { decisionAnalyticsDimensions, type DecisionAnalyticsRow } from "../lib/decision-analytics";
 import { checkDataHealth } from "../lib/data-health";
 import { getTodayIso } from "../lib/dates";
@@ -136,7 +136,8 @@ const worker = {
         month,
         opens,
         settings,
-        active: settings !== null && Date.parse(settings.expiresAt) > now.getTime(),
+        active: settings !== null && isPilotActive(settings, now),
+        scheduled: settings?.startsAt !== undefined && Date.parse(settings.startsAt) > now.getTime(),
         remaining: settings ? Math.max(0, settings.monthlyQuota - opens) : null,
       }, { headers: { "Cache-Control": "no-store" } });
     }
