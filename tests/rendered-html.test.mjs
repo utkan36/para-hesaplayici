@@ -836,6 +836,8 @@ test("renders the calculator and purchasing-power benchmarks", async () => {
   );
   const html = await response.text();
   assert.match(html, /<title>Para Hesaplayıcı<\/title>/i);
+  assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/);
+  assert.match(html, /rel="apple-touch-icon" href="\/pwa\/icon-180\.png"/);
   assert.match(html, /Paranızla ilgili kararları karşılaştırın/);
   assert.match(html, /href="\/borc-karar-merkezi"[^>]*>/);
   assert.match(html, /href="\/maas-alim-gucu-hesaplama"[^>]*>/);
