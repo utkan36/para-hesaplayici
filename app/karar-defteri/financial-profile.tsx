@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { trackFeatureUsage } from "../feature-usage";
 import MonthlyPurchasingPower from "./monthly-purchasing-power";
 import { getTodayIso } from "../../lib/dates";
@@ -11,28 +11,43 @@ const monthFormat = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "num
 const formatMonth = (month: string) => monthFormat.format(new Date(`${month}-01T00:00:00Z`));
 const decimal = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 });
 
-export default function FinancialProfile() {
-  const [currentMonth, setCurrentMonth] = useState("");
-  const [month, setMonth] = useState("");
-  const [profiles, setProfiles] = useState<Record<string, Profile>>({});
-  const [goal, setGoal] = useState<number | null>(null);
-  const [goalInput, setGoalInput] = useState("");
-  const [status, setStatus] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
+const subscribeHydration = () => () => {};
+const isBrowserSnapshot = () => true;
+const isServerSnapshot = () => false;
 
-  useEffect(() => {
-    const today = getTodayIso().slice(0, 7);
-    setCurrentMonth(today);
-    setMonth(today);
-    try {
-      setProfiles(readProfiles(localStorage.getItem(financialProfileKey)));
-      const savedGoal = readReserveGoal(localStorage.getItem(reserveGoalKey));
-      setGoal(savedGoal);
-      setGoalInput(savedGoal === null ? "" : String(savedGoal));
-    } catch {
-      setStatus("Tarayıcı depolamasına erişilemedi.");
-    }
-  }, []);
+function readInitialProfile() {
+  try {
+    return {
+      profiles: readProfiles(localStorage.getItem(financialProfileKey)),
+      goal: readReserveGoal(localStorage.getItem(reserveGoalKey)),
+      status: "",
+    };
+  } catch {
+    return { profiles: {}, goal: null, status: "Tarayıcı depolamasına erişilemedi." };
+  }
+}
+
+export default function FinancialProfile() {
+  const hydrated = useSyncExternalStore(subscribeHydration, isBrowserSnapshot, isServerSnapshot);
+
+  return (
+    <section className="financial-profile" aria-labelledby="financial-profile-title">
+      <h2 id="financial-profile-title">Finansal Fotoğraf</h2>
+      <p>Her ay değişen tutarları güncelle. Kayıtların bu tarayıcıda saklanır.</p>
+      {hydrated && <FinancialProfileFields />}
+    </section>
+  );
+}
+
+function FinancialProfileFields() {
+  const [currentMonth] = useState(() => getTodayIso().slice(0, 7));
+  const [initial] = useState(readInitialProfile);
+  const [month, setMonth] = useState(currentMonth);
+  const [profiles, setProfiles] = useState<Record<string, Profile>>(initial.profiles);
+  const [goal, setGoal] = useState<number | null>(initial.goal);
+  const [goalInput, setGoalInput] = useState(initial.goal === null ? "" : String(initial.goal));
+  const [status, setStatus] = useState(initial.status);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -111,9 +126,7 @@ export default function FinancialProfile() {
   }
 
   return (
-    <section className="financial-profile" aria-labelledby="financial-profile-title">
-      <h2 id="financial-profile-title">Finansal Fotoğraf</h2>
-      <p>Her ay değişen tutarları güncelle. Kayıtların bu tarayıcıda saklanır.</p>
+    <>
       {history.length > 0 && <label className="financial-profile-month">
         Görüntülenen ay
         <select value={month} onChange={(event) => selectMonth(event.target.value)}>
@@ -178,6 +191,6 @@ export default function FinancialProfile() {
         </div>
       )}
       <p role="status">{status}</p>
-    </section>
+    </>
   );
 }

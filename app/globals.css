@@ -1736,6 +1736,8 @@ footer > div:first-child > strong { color: var(--ink); display: block; font-size
     background: #f8f8f3;
     border-top: 1px solid var(--line);
     box-shadow: 0 -8px 24px rgba(16, 39, 31, .12);
+    /* Let a submit tap finish before the navigation covers its target. */
+    transition: visibility 0s 180ms;
   }
 
   .mobile-navigation a {
@@ -1763,6 +1765,7 @@ footer > div:first-child > strong { color: var(--ink); display: block; font-size
 
   body:has(:is(input:not([type]), input:is([type="text"], [type="number"], [type="search"], [type="email"], [type="tel"], [type="url"], [type="password"]), textarea):focus) .mobile-navigation {
     visibility: hidden;
+    transition-delay: 0s;
   }
 }
 

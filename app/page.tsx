@@ -30,7 +30,7 @@ import TrustCenter from "./trust-center";
 import { getAnalyticsSource, trackAnalyticsEvent, trackCampaignEvent, trackPageView } from "./analytics";
 import FeedbackPanel from "./feedback-panel";
 import { fetchComparisonData, getComparisonMultiplier, getPeriodMultiplier, FUEL_DATA_VERSION, BITCOIN_DATA_VERSION, type IndexCode, type RateSnapshot } from "./historical-data-client";
-import { calculateHistoricalResult, formatDate, formatPeriod, type CalculationMode, type CalculationResult, type CurrencyCode, type SavingsGoalValueMode } from "./historical-calculation";
+import { calculateHistoricalResult, formatDate, type CalculationMode, type CalculationResult, type CurrencyCode, type SavingsGoalValueMode } from "./historical-calculation";
 import HistoricalReferenceNotice from "./historical-reference-notice";
 import { historicalShareUrl } from "./historical-share-url";
 import ToolsHub from "./tools-hub";
@@ -530,6 +530,7 @@ export default function Home() {
         result.targetTryValue,
       )
     : null;
+  const portfolioAnnualized = portfolioResult ? annualizeMultiplier(portfolioResult.multiplier, periodYears) : null;
   const portfolioRanking = portfolioResult
     ? [...portfolioComparisons.map((item) => ({
         code: item.indexCode,
@@ -3297,7 +3298,7 @@ export default function Home() {
                     </div>
                     <div>
                       <dt>Yıllıklandırılmış</dt>
-                      <dd>{formatSignedPercent(annualizeMultiplier(portfolioResult.multiplier, periodYears))}</dd>
+                      <dd>{portfolioAnnualized === null ? "—" : formatSignedPercent(portfolioAnnualized)}</dd>
                     </div>
                     <div>
                       <dt>Aktif araç</dt>

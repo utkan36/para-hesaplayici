@@ -9,15 +9,22 @@ export const profileFields = [
 
 export type Profile = Record<typeof profileFields[number][0], number>;
 
+function validAmount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1e12;
+}
+
 export function readProfiles(raw: string | null): Record<string, Profile> {
   try {
     const rows: unknown = JSON.parse(raw ?? "{}");
     if (!rows || typeof rows !== "object" || Array.isArray(rows)) return {};
-    return Object.fromEntries(Object.entries(rows).filter(([month, row]) =>
-      /^\d{4}-(0[1-9]|1[0-2])$/.test(month) && row && profileFields.every(([key]) =>
-        typeof row[key] === "number" && Number.isFinite(row[key]) && row[key] >= 0 && row[key] <= 1e12,
-      ),
-    ).map(([month, row]) => [month, Object.fromEntries(profileFields.map(([key]) => [key, row[key]]))]));
+    const profiles: Record<string, Profile> = {};
+    for (const [month, row] of Object.entries(rows)) {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !row) continue;
+      const { income, expenses, debt, reserve } = row as Partial<Profile>;
+      if (!validAmount(income) || !validAmount(expenses) || !validAmount(debt) || !validAmount(reserve)) continue;
+      profiles[month] = { income, expenses, debt, reserve };
+    }
+    return profiles;
   } catch {
     return {};
   }
