@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "source": "Synthetic inputs. Expected amounts are expressed in TL and checked to two decimal places.",
+  "refinance": [
+    {
+      "id": "lower-installment-higher-total",
+      "input": { "remainingPrincipal": 100000, "currentMonthlyPayment": 10000, "currentRemainingMonths": 12, "newMonthlyRatePercent": 2, "newTermMonths": 24, "refinancingCosts": 5000 },
+      "expected": { "currentRemainingCost": 120000, "newMonthlyPayment": 5287.11, "newTotalCost": 131890.63, "monthlyRelief": 4712.89, "totalSavings": -11890.63, "breakEvenMonths": 2, "verdict": "costlier" }
+    },
+    {
+      "id": "upfront-cost-break-even",
+      "input": { "remainingPrincipal": 150000, "currentMonthlyPayment": 13500, "currentRemainingMonths": 18, "newMonthlyRatePercent": 2.79, "newTermMonths": 18, "refinancingCosts": 5000 },
+      "expected": { "currentRemainingCost": 243000, "newMonthlyPayment": 10713.59, "newTotalCost": 197844.65, "monthlyRelief": 2786.41, "totalSavings": 45155.35, "breakEvenMonths": 2, "verdict": "advantageous" }
+    },
+    {
+      "id": "zero-interest",
+      "input": { "remainingPrincipal": 120000, "currentMonthlyPayment": 11000, "currentRemainingMonths": 12, "newMonthlyRatePercent": 0, "newTermMonths": 12, "refinancingCosts": 0 },
+      "expected": { "currentRemainingCost": 132000, "newMonthlyPayment": 10000, "newTotalCost": 120000, "monthlyRelief": 1000, "totalSavings": 12000, "breakEvenMonths": 0, "verdict": "advantageous" }
+    }
+  ],
+  "salary": [
+    {
+      "id": "historical-period",
+      "input": { "oldSalary": 10000, "currentSalary": 18000, "requestedPeriod": "2022-01" },
+      "cpi": { "start": { "indexValue": 100, "actualPeriod": "2022-01" }, "target": { "indexValue": 200, "actualPeriod": "2026-11" } },
+      "expected": { "requiredSalary": 20000, "monthlyDifference": -2000, "annualDifference": -24000, "inflationPercent": 100, "realChangePercent": -10, "outcome": "lost" }
+    },
+    {
+      "id": "latest-published-period",
+      "input": { "oldSalary": 25000, "currentSalary": 26000, "requestedPeriod": "2026-11" },
+      "cpi": { "start": { "indexValue": 200, "actualPeriod": "2026-11" }, "target": { "indexValue": 200, "actualPeriod": "2026-11" } },
+      "expected": { "requiredSalary": 25000, "monthlyDifference": 1000, "annualDifference": 12000, "inflationPercent": 0, "realChangePercent": 4, "outcome": "gained" }
+    },
+    {
+      "id": "missing-index",
+      "input": { "oldSalary": 10000, "currentSalary": 18000, "requestedPeriod": "2022-01" },
+      "cpi": { "start": { "indexValue": null, "actualPeriod": "2022-01" }, "target": { "indexValue": 200, "actualPeriod": "2026-11" } },
+      "error": "TÜFE endeksleri karşılaştırılamadı."
+    }
+  ],
+  "purchase": [
+    {
+      "id": "zero-return",
+      "input": { "price": 10000, "residualValue": 6000, "months": 12, "annualNetReturn": 0, "annualInflation": 25 },
+      "expected": { "purchaseRealValue": 4800, "savingsRealValue": 8000, "savingsValue": 10000, "difference": 3200 }
+    },
+    {
+      "id": "negative-real-difference",
+      "input": { "price": 10000, "residualValue": 9000, "months": 12, "annualNetReturn": -20, "annualInflation": 25 },
+      "expected": { "purchaseRealValue": 7200, "savingsRealValue": 6400, "savingsValue": 8000, "difference": -800 }
+    },
+    {
+      "id": "missing-return",
+      "input": { "price": 10000, "residualValue": 6000, "months": 12, "annualInflation": 25 },
+      "error": "Geçerli bir fiyat, değer, oran ve 1–120 ay arasında bir süre girin."
+    }
+  ]
+}

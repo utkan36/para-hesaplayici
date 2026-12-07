@@ -12,7 +12,7 @@ export type SalaryPurchasingPowerResult = {
 export function calculateSalaryPurchasingPower(oldSalary: number, currentSalary: number, oldIndex: number, currentIndex: number): SalaryPurchasingPowerResult {
   if (!Number.isFinite(oldSalary) || oldSalary <= 0) throw new Error("Eski maaş sıfırdan büyük olmalı.");
   if (!Number.isFinite(currentSalary) || currentSalary <= 0) throw new Error("Bugünkü maaş sıfırdan büyük olmalı.");
-  if (!Number.isFinite(oldIndex) || !Number.isFinite(currentIndex) || oldIndex <= 0 || currentIndex <= oldIndex) throw new Error("TÜFE endeksleri karşılaştırılamadı.");
+  if (!Number.isFinite(oldIndex) || !Number.isFinite(currentIndex) || oldIndex <= 0 || currentIndex < oldIndex) throw new Error("TÜFE endeksleri karşılaştırılamadı.");
   const inflationMultiplier = currentIndex / oldIndex;
   const requiredSalary = oldSalary * inflationMultiplier;
   const monthlyDifference = currentSalary - requiredSalary;

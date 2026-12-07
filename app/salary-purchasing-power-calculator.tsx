@@ -2,6 +2,7 @@
 
 import { useDecisionCompletion } from "./use-decision-completion";
 import DecisionComparison from "./decision-comparison";
+import { getTodayIso } from "../lib/dates";
 import { referenceLag } from "../lib/reference-period";
 import DecisionEvidence from "./decision-evidence";
 
@@ -14,7 +15,6 @@ type CpiResponse = { start?: { indexValue: number; actualPeriod: string }; targe
 type Initial = { oldSalary: string; currentSalary: string; salaryDate: string; oldIndex?: string; currentIndex?: string };
 const money = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
 const percent = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-const today = () => new Date().toISOString().slice(0, 10);
 
 export default function SalaryPurchasingPowerCalculator({ initial, embedded = false }: { initial?: Initial; embedded?: boolean }) {
   const [resultVersion, setResultVersion] = useState(0);
@@ -29,7 +29,7 @@ export default function SalaryPurchasingPowerCalculator({ initial, embedded = fa
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const monthsBehind = periods ? referenceLag(today(), periods.target, true) : 0;
+  const monthsBehind = periods ? referenceLag(getTodayIso(), periods.target, true) : 0;
 
   function clearResult() {
     setResult(null);
@@ -45,7 +45,7 @@ export default function SalaryPurchasingPowerCalculator({ initial, embedded = fa
   async function submit(event: FormEvent) {
     event.preventDefault(); setError(""); setLoading(true); trackAnalyticsEvent("calculation_started", "salary", "seo_landing", embedded ? undefined : "calculator");
     try {
-      const response = await fetch(`/api/cpi?startDate=${salaryDate}-01&targetDate=${today()}`);
+      const response = await fetch(`/api/cpi?startDate=${salaryDate}-01&targetDate=${getTodayIso()}`);
       const data = await response.json() as CpiResponse;
       if (!response.ok || !data.start || !data.target) throw new Error(data.error || "TÜFE verisi alınamadı.");
       const nextIndexes = { oldIndex: data.start.indexValue, currentIndex: data.target.indexValue };
@@ -56,7 +56,7 @@ export default function SalaryPurchasingPowerCalculator({ initial, embedded = fa
   }
   return <section className="seo-calculator salary-calculator"><form onSubmit={submit} onChange={clearResult}><div className="seo-calculator-heading"><span>Maaş alım gücü</span><h2>Maaşın enflasyona karşı ne durumda?</h2></div><div className="seo-field-grid">
     <label><span>Eski net maaş</span><div className="seo-money"><b>₺</b><input disabled={loading} inputMode="decimal" min="1" onChange={(e) => setOldSalary(e.target.value)} required type="number" value={oldSalary} /></div></label>
-    <label><span>Eski maaşın dönemi</span><input disabled={loading} max={today().slice(0, 7)} min="2005-02" onChange={(e) => setSalaryDate(e.target.value)} required type="month" value={salaryDate} /></label>
+    <label><span>Eski maaşın dönemi</span><input disabled={loading} max={getTodayIso().slice(0, 7)} min="2005-02" onChange={(e) => setSalaryDate(e.target.value)} required type="month" value={salaryDate} /></label>
     <label><span>Bugünkü net maaş</span><div className="seo-money"><b>₺</b><input disabled={loading} inputMode="decimal" min="1" onChange={(e) => setCurrentSalary(e.target.value)} required type="number" value={currentSalary} /></div></label>
   </div><button disabled={loading} type="submit">{loading ? "TÜFE verisi alınıyor…" : "Maaşın alım gücünü hesapla"}<span>→</span></button>{error && <p className="seo-error" role="alert">{error}</p>}</form>
   {result && indexes && <div className={`salary-result ${result.outcome}`} aria-live="polite"><div><span>Alım gücünü koruyan maaş</span><strong>{money.format(result.requiredSalary)}</strong><p>{periods ? `${periods.start}–${periods.target} TÜFE dönemleri` : "Paylaşılan TÜFE karşılaştırması"}</p></div><div className="salary-result-grid"><article><span>Reel değişim</span><strong>{result.realChangePercent >= 0 ? "+" : ""}{percent.format(result.realChangePercent)}%</strong></article><article><span>Aylık fark</span><strong>{result.monthlyDifference >= 0 ? "+" : "−"}{money.format(Math.abs(result.monthlyDifference))}</strong></article><article><span>Yıllık fark</span><strong>{result.annualDifference >= 0 ? "+" : "−"}{money.format(Math.abs(result.annualDifference))}</strong></article><article><span>Dönem enflasyonu</span><strong>%{percent.format(result.inflationPercent)}</strong></article></div><h3>{result.outcome === "lost" ? "Maaşın alım gücü gerilemiş." : result.outcome === "gained" ? "Maaşın alım gücü artmış." : "Maaşın alım gücünü korumuş."}</h3><p>Bugünkü maaşın, eski dönemin parasıyla yaklaşık {money.format(result.currentSalaryInOldMoney)} alım gücüne karşılık geliyor.</p>{periods && (monthsBehind > 1 || periods.start !== salaryDate) && (
