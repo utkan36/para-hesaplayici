@@ -56,3 +56,34 @@ export function reserveGoalProgress(profile: Profile, months: number) {
   const target = (profile.expenses + profile.debt) * months;
   return target > 0 ? { target, remaining: Math.max(0, target - profile.reserve), ratio: Math.min(1, profile.reserve / target) } : null;
 }
+
+type ProfileBackup = { profiles: Record<string, Profile>; goal: number | null };
+const backupKind = "para-hesaplayici-finansal-fotograf";
+export const profileBackupMaxBytes = 1_000_000;
+
+export function createProfileBackup(backup: ProfileBackup) {
+  return JSON.stringify({ kind: backupKind, version: 1, ...backup }, null, 2);
+}
+
+export function parseProfileBackup(raw: string): ProfileBackup | null {
+  try {
+    const data = JSON.parse(raw);
+    if (data?.kind !== backupKind || data.version !== 1
+      || !data.profiles || typeof data.profiles !== "object" || Array.isArray(data.profiles)) return null;
+    const profiles = readProfiles(JSON.stringify(data.profiles));
+    if (Object.keys(profiles).length !== Object.keys(data.profiles).length) return null;
+    const goal = data.goal === null ? null
+      : typeof data.goal === "number" ? readReserveGoal(String(data.goal)) : null;
+    if (goal === null && data.goal !== null) return null;
+    return { profiles, goal };
+  } catch {
+    return null;
+  }
+}
+
+export function mergeProfileBackup(current: ProfileBackup, imported: ProfileBackup) {
+  const profiles = { ...imported.profiles, ...current.profiles };
+  const added = Object.keys(profiles).length - Object.keys(current.profiles).length;
+  const goal = current.goal ?? imported.goal;
+  return { profiles, goal, added, goalAdded: current.goal === null && goal !== null };
+}

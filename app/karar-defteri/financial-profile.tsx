@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useSyncExternalStore, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent } from "react";
 import { trackFeatureUsage } from "../feature-usage";
 import MonthlyPurchasingPower from "./monthly-purchasing-power";
 import { getTodayIso } from "../../lib/dates";
-import { financialProfileKey, latestProfile, profileFields, readProfiles, readReserveGoal, reserveGoalKey, reserveGoalProgress, summarizeProfile, type Profile } from "../../lib/financial-profile";
+import { createProfileBackup, financialProfileKey, mergeProfileBackup, parseProfileBackup, profileBackupMaxBytes, latestProfile, profileFields, readProfiles, readReserveGoal, reserveGoalKey, reserveGoalProgress, summarizeProfile, type Profile } from "../../lib/financial-profile";
 
 const money = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 2 });
 const monthFormat = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -48,6 +48,67 @@ function FinancialProfileFields() {
   const [goalInput, setGoalInput] = useState(initial.goal === null ? "" : String(initial.goal));
   const [status, setStatus] = useState(initial.status);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [backupStatus, setBackupStatus] = useState("");
+  const [importing, setImporting] = useState(false);
+  const backupInput = useRef<HTMLInputElement>(null);
+
+  function exportBackup() {
+    const blob = new Blob([createProfileBackup({ profiles, goal })], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `para-hesaplayici-finansal-fotograf-${getTodayIso()}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setBackupStatus("Finansal Fotoğraf yedeği hazır.");
+  }
+
+  async function importBackup(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (file.size > profileBackupMaxBytes) {
+      setBackupStatus("Finansal Fotoğraf yedeği en fazla 1 MB olabilir.");
+      return;
+    }
+
+    setImporting(true);
+    try {
+      const imported = parseProfileBackup(await file.text());
+      if (!imported) {
+        setBackupStatus("Bu dosya geçerli bir Finansal Fotoğraf yedeği değil.");
+        return;
+      }
+
+      const existingGoal = localStorage.getItem(reserveGoalKey);
+      const current = {
+        profiles: readProfiles(localStorage.getItem(financialProfileKey)),
+        goal: readReserveGoal(existingGoal),
+      };
+      const merged = mergeProfileBackup(current, imported);
+      if (merged.goalAdded) localStorage.setItem(reserveGoalKey, String(merged.goal));
+      try {
+        if (merged.added) localStorage.setItem(financialProfileKey, JSON.stringify(merged.profiles));
+      } catch (error) {
+        if (merged.goalAdded && localStorage.getItem(reserveGoalKey) === String(merged.goal)) {
+          if (existingGoal === null) localStorage.removeItem(reserveGoalKey);
+          else localStorage.setItem(reserveGoalKey, existingGoal);
+        }
+        throw error;
+      }
+
+      setProfiles(merged.profiles);
+      setGoal(merged.goal);
+      if (merged.goalAdded) setGoalInput(String(merged.goal));
+      const updated = [merged.added ? `${merged.added} yeni ay` : "", merged.goalAdded ? "fon hedefi" : ""].filter(Boolean);
+      setBackupStatus(updated.length ? `${updated.join(" ve ")} geri yüklendi.` : "Eklenecek yeni ay veya fon hedefi yok.");
+    } catch {
+      setBackupStatus("Yedek geri yüklenemedi. Dosyayı ve tarayıcı depolamasını kontrol et.");
+    } finally {
+      setImporting(false);
+    }
+  }
+
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -190,6 +251,18 @@ function FinancialProfileFields() {
           </> : <button type="button" onClick={() => setConfirmDelete(true)}>Finansal Fotoğraf kayıtlarını sil</button>}
         </div>
       )}
+      <div className="notebook-backup">
+        <div>
+          <strong>Finansal Fotoğrafı yedekle</strong>
+          <p>Dosya aylık tutarlarını ve fon hedefini içerir. Geri yükleme mevcut kayıtlarının üzerine yazmaz.</p>
+        </div>
+        <div>
+          <button type="button" disabled={!history.length && goal === null} onClick={exportBackup}>Profil yedeğini indir</button>
+          <button type="button" disabled={importing} onClick={() => backupInput.current?.click()}>Profil yedeğini geri yükle</button>
+          <input ref={backupInput} type="file" accept=".json,application/json" aria-label="Finansal Fotoğraf yedek dosyası" onChange={(event) => void importBackup(event)} />
+          <span role="status">{backupStatus}</span>
+        </div>
+      </div>
       <p role="status">{status}</p>
     </>
   );
