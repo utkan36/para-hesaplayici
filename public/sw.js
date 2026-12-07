@@ -1,6 +1,6 @@
 const cachePrefix = "para-hesaplayici-offline-";
 // Change the version when updating the offline page.
-const cacheName = `${cachePrefix}v1`;
+const cacheName = `${cachePrefix}v2`;
 const offlinePath = "/pwa/offline.html";
 const offlineRoutes = new Set([
   "/",
@@ -42,7 +42,15 @@ self.addEventListener("fetch", (event) => {
       return await fetch(request, { cache: "no-store" });
     } catch {
       const cache = await caches.open(cacheName);
-      return await cache.match(offlinePath) ?? Response.error();
+      const offline = await cache.match(offlinePath);
+      if (!offline) return Response.error();
+      return new Response(offline.body, {
+        status: 503,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
     }
   })());
 });
