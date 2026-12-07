@@ -1765,3 +1765,22 @@ footer > div:first-child > strong { color: var(--ink); display: block; font-size
     visibility: hidden;
   }
 }
+
+.decision-report { overflow-wrap: anywhere; }
+.decision-report-share { margin-block-start: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.decision-report-share summary { cursor: pointer; font-weight: 700; }
+.decision-report-share label { display: flex; align-items: center; gap: 8px; margin-block: 10px; }
+.decision-report-share input[type="checkbox"] { flex: none; }
+.decision-report-share input[readonly] { width: 100%; min-width: 0; }
+.decision-report-share-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.decision-report-share-controls button { margin: 0; min-height: 44px; }
+
+@media screen and (max-width: 560px) {
+  .decision-report { margin: 12px; padding: 16px; }
+}
+
+@media print {
+  @page decision-report-page { margin: 14mm; }
+  .decision-report { page: decision-report-page; border-radius: 0; font-size: 11pt; }
+  .decision-report h2 { break-after: avoid; }
+}
