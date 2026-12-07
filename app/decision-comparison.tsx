@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import Link from "next/link";
 import { trackAnalyticsEvent } from "./analytics";
@@ -17,6 +17,26 @@ const relatedTools = {
 };
 const months = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 });
 
+function subscribeToProfile(callback: () => void) {
+  function onStorage(event: StorageEvent) {
+    if (event.key === financialProfileKey || event.key === null) callback();
+  }
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+
+function readSavedExpense() {
+  try {
+    const profiles = readProfiles(localStorage.getItem(financialProfileKey));
+    return latestProfile(profiles, getTodayIso().slice(0, 7))?.expenses ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+const emptyExpense = () => 0;
+const skipProfile = () => () => {};
+
 export default function DecisionComparison({ current, alternative, basis, difference, report, useProfile = true, measureConversion = true, onComplete }: {
   current: ReportScenario;
   useProfile?: boolean;
@@ -29,16 +49,11 @@ export default function DecisionComparison({ current, alternative, basis, differ
 }) {
   const reportOpened = useRef(false);
   const [expenses, setExpenses] = useState("");
-  const [savedExpense, setSavedExpense] = useState(0);
-  useEffect(() => {
-    if (!useProfile) return;
-    try {
-      const profiles = readProfiles(localStorage.getItem(financialProfileKey));
-      setSavedExpense(latestProfile(profiles, getTodayIso().slice(0, 7))?.expenses ?? 0);
-    } catch {
-      setSavedExpense(0);
-    }
-  }, [useProfile]);
+  const savedExpense = useSyncExternalStore(
+    useProfile ? subscribeToProfile : skipProfile,
+    useProfile ? readSavedExpense : emptyExpense,
+    emptyExpense,
+  );
 
   const monthlyExpenses = Number(expenses);
   const coverage = Math.abs(difference) / monthlyExpenses;
@@ -51,7 +66,7 @@ export default function DecisionComparison({ current, alternative, basis, differ
     trackAnalyticsEvent("decision_report_opened", report.tool, "calculator_result");
     if (measureConversion && !reportOpened.current) {
       reportOpened.current = true;
-      trackAnalyticsEvent("decision_result_reported", report.tool, "calculator_result");
+      trackAnalyticsEvent("decision_result_reported", report.tool, "calculator_result", "calculator");
     }
   }
 

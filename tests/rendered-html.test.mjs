@@ -836,6 +836,8 @@ test("renders the calculator and purchasing-power benchmarks", async () => {
   );
   const html = await response.text();
   assert.match(html, /<title>Para Hesaplayıcı<\/title>/i);
+  assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/);
+  assert.match(html, /rel="apple-touch-icon" href="\/pwa\/icon-180\.png"/);
   assert.match(html, /Paranızla ilgili kararları karşılaştırın/);
   assert.match(html, /href="\/borc-karar-merkezi"[^>]*>/);
   assert.match(html, /href="\/maas-alim-gucu-hesaplama"[^>]*>/);
@@ -900,21 +902,109 @@ test("publishes the new opportunity-cost guide with a canonical URL and calculat
   assert.match(await sitemap.text(), /\/finans-rehberi\/simdi-almak-mi-parayi-ayirmak-mi/);
 });
 
-test("shows pilot quota and historical usage only to the owner", async () => {
+test("keeps legacy pilot quota while reporting accepted opens across 30 UTC days", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { readFile } = await import("node:fs/promises");
   const worker = await loadWorker();
-  const month = new Date().toISOString().slice(0, 7);
-  const url = "http://localhost/api/admin/widget-pilot-usage?license=pilot-test";
-  const pilotEnv = {
-    ...env,
-    OWNER_EMAIL: "owner@example.com",
-    WIDGET_PILOT_LICENSES: JSON.stringify({ "pilot-test": { origin: "https://partner.example", tool: "salary", brand: "Pilot", color: "#176b4d", monthlyQuota: 10, expiresAt: "2099-01-01T00:00:00Z" } }),
-    DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [{ month, opens: 3 }] }) }) }) },
-  };
-  assert.equal((await worker.fetch(new Request(url), pilotEnv, ctx)).status, 403);
-  const response = await worker.fetch(new Request(url, { headers: { "oai-authenticated-user-email": pilotEnv.OWNER_EMAIL } }), pilotEnv, ctx);
-  assert.equal(response.status, 200);
-  const report = await response.json();
-  assert.equal(report.active, true);
-  assert.equal(report.remaining, 7);
-  assert.equal(report.settings.brand, "Pilot");
+  const db = new DatabaseSync(":memory:");
+  const today = new Date();
+  const day = today.toISOString().slice(0, 10);
+  const month = day.slice(0, 7);
+  const daysAgo = (days) => new Date(today.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+  try {
+    db.exec(await readFile(new URL("../drizzle/0005_absurd_forgotten_one.sql", import.meta.url), "utf8"));
+    db.prepare("INSERT INTO widget_pilot_usage VALUES (?, ?, ?)").run("pilot-test", month, 3);
+    db.exec(await readFile(new URL("../drizzle/0007_widget_pilot_daily_usage.sql", import.meta.url), "utf8"));
+    const addDay = db.prepare("INSERT INTO widget_pilot_daily_usage VALUES (?, ?, ?)");
+    addDay.run("pilot-test", daysAgo(29), 2);
+    addDay.run("pilot-test", daysAgo(30), 5);
+    addDay.run("other-pilot", day, 26);
+    const pilotEnv = {
+      ...env,
+      OWNER_EMAIL: "owner@example.com",
+      WIDGET_PILOT_LICENSES: JSON.stringify({
+        "pilot-test": { origin: "https://partner.example", tool: "salary", brand: "Pilot", color: "#176b4d", monthlyQuota: 4, expiresAt: "2099-01-01T00:00:00Z" },
+        "first-open": { origin: "https://partner.example", tool: "salary", brand: "Yeni Pilot", color: "#176b4d", monthlyQuota: 4, expiresAt: "2099-01-01T00:00:00Z" },
+      }),
+      DB: { prepare(sql) {
+        const statement = db.prepare(sql);
+        return { bind: (...args) => ({
+          all: async () => ({ results: statement.all(...args) }),
+          run: async () => ({ meta: statement.run(...args) }),
+        }) };
+      } },
+    };
+    const widget = (id) => new Request(`http://localhost/widget?license=${id}`, {
+      headers: { accept: "text/html", referer: "https://partner.example/", "sec-fetch-dest": "iframe" },
+    });
+    assert.equal((await worker.fetch(widget("pilot-test"), pilotEnv, ctx)).status, 200);
+    assert.equal((await worker.fetch(widget("pilot-test"), pilotEnv, ctx)).status, 429);
+    assert.equal((await worker.fetch(widget("first-open"), pilotEnv, ctx)).status, 200);
+    assert.equal(db.prepare("SELECT opens FROM widget_pilot_daily_usage WHERE license_id = 'first-open'").get().opens, 1);
+
+    const url = "http://localhost/api/admin/widget-pilot-usage?license=pilot-test";
+    assert.equal((await worker.fetch(new Request(url), pilotEnv, ctx)).status, 403);
+    const response = await worker.fetch(new Request(url, { headers: { "oai-authenticated-user-email": pilotEnv.OWNER_EMAIL } }), pilotEnv, ctx);
+    assert.equal(response.status, 200);
+    const report = await response.json();
+    assert.equal(report.active, true);
+    assert.equal(report.opens, 4);
+    assert.equal(report.remaining, 0);
+    assert.equal(report.settings.brand, "Pilot");
+    assert.deepEqual(report.period, {
+      startDay: daysAgo(29), endDay: day, opens: 3,
+      days: [{ day, opens: 1 }, { day: daysAgo(29), opens: 2 }],
+    });
+  } finally {
+    db.close();
+  }
+});
+
+test("records decision dimensions separately and preserves legacy analytics", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { readdir, readFile } = await import("node:fs/promises");
+  const worker = await loadWorker();
+  const db = new DatabaseSync(":memory:");
+  try {
+    const directory = new URL("../drizzle/", import.meta.url);
+    const migrations = (await readdir(directory)).filter((name) => name.endsWith(".sql")).sort();
+    const decisionMigration = "0006_decision_device_analytics.sql";
+    for (const name of migrations.filter((name) => name < decisionMigration)) db.exec(await readFile(new URL(name, directory), "utf8"));
+    db.exec("INSERT INTO analytics_events (event_type, category, source, occurred_at) VALUES ('calculation_started', 'salary', 'seo_landing', unixepoch())");
+    db.exec(await readFile(new URL(decisionMigration, directory), "utf8"));
+    const analyticsEnv = {
+      ...env, OWNER_EMAIL: "owner@example.test",
+      DB: {
+        prepare(sql) {
+          const statement = db.prepare(sql);
+          return {
+            all: async () => ({ results: statement.all() }),
+            bind: (...args) => ({ run: async () => statement.run(...args) }),
+          };
+        },
+      },
+    };
+    const post = async (payload) => worker.fetch(new Request("http://localhost/api/analytics", {
+      method: "POST", body: JSON.stringify(payload), headers: { "content-type": "application/json" },
+    }), analyticsEnv, ctx);
+    const event = { eventType: "calculation_started", category: "debt_refinance", source: "seo_landing", surface: "calculator", device: "mobile", amount: 123456 };
+    assert.equal((await post(event)).status, 201);
+    assert.equal((await post({ ...event, device: "123456" })).status, 201);
+    assert.equal((await post({ eventType: "scenario_saved", category: "purchase", source: "decision_report", surface: "report", device: "desktop" })).status, 201);
+    assert.equal((await post(null)).status, 400);
+    const statsUrl = "http://localhost/api/admin/stats";
+    assert.equal((await worker.fetch(new Request(statsUrl), analyticsEnv, ctx)).status, 403);
+    const response = await worker.fetch(new Request(statsUrl, {
+      headers: { "oai-authenticated-user-email": "owner@example.test" },
+    }), analyticsEnv, ctx);
+    const stats = await response.json();
+    assert.equal(stats.decisionCounts.calculation_started, 3);
+    assert.deepEqual(stats.decisionDevices, [
+      { tool: "purchase", surface: "report", device: "desktop", event_type: "scenario_saved", total: 1 },
+      { tool: "refinance", surface: "calculator", device: "mobile", event_type: "calculation_started", total: 1 },
+    ]);
+    assert.doesNotMatch(JSON.stringify(db.prepare("SELECT * FROM analytics_events").all()), /123456/);
+  } finally {
+    db.close();
+  }
 });

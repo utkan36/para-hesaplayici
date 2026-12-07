@@ -9,6 +9,6 @@ export function useDecisionCompletion(tool: "refinance" | "salary" | "purchase",
   return (action: "report" | "save" | "related_tool") => {
     if (!enabled || version === 0 || completedVersion.current === version) return;
     completedVersion.current = version;
-    trackAnalyticsEvent("decision_completed", tool, action);
+    trackAnalyticsEvent("decision_completed", tool, action, "calculator");
   };
 }

@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { topics } from "./decision-guides";
 import { guides } from "./guide-catalog";
+import MobileNavigation from "./mobile-navigation";
 import SeoTracker from "./seo-tracker";
 
 const tools = [
@@ -16,8 +17,9 @@ const tools = [
   ["Kişisel enflasyon", "/kisisel-enflasyon-hesaplama"],
 ] as const;
 
-export default function SeoShell({ eyebrow, title, description, page, example, children, faq }: {
+export default function SeoShell({ eyebrow, title, description, page, example, children, faq, mobileNavigation }: {
   eyebrow: string; title: string; description: string; children: ReactNode;
+  mobileNavigation?: boolean;
   page?: string; example?: { title: string; description: string };
   faq: { question: string; answer: string }[];
 }) {
@@ -45,5 +47,6 @@ export default function SeoShell({ eyebrow, title, description, page, example, c
     <nav className="seo-tools" aria-label="Diğer hesaplama araçları"><strong>Diğer ücretsiz araçlar</strong><div>{tools.map(([label, href]) => <Link href={href} key={href}>{label}<span>→</span></Link>)}</div></nav>
     <footer className="seo-footer">Hesaplamalar bilgilendirme amaçlıdır; yatırım, kredi veya finansal danışmanlık değildir. <Link href="/finans-rehberi">Finans rehberini oku →</Link></footer>
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
+    {mobileNavigation && <MobileNavigation />}
   </main>;
 }

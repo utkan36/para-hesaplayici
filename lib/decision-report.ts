@@ -34,3 +34,25 @@ export function readDecisionReport(fragment: string): DecisionReport | null {
 export function decisionReportPath(report: DecisionReport) {
   return `/karar-raporu#v1=${encodeURIComponent(JSON.stringify(report))}`;
 }
+
+export type DecisionReportSummary = Pick<DecisionReport, "tool" | "title" | "basis" | "summary" | "source">;
+
+export function decisionReportSummaryPath({ tool, title, basis, summary, source }: DecisionReportSummary) {
+  return `/karar-raporu#v2=${encodeURIComponent(JSON.stringify({ tool, title, basis, summary, source }))}`;
+}
+
+export function readDecisionReportSummary(fragment: string): DecisionReportSummary | null {
+  if (!fragment.startsWith("#v2=") || fragment.length > 12_000) return null;
+
+  try {
+    const data = JSON.parse(decodeURIComponent(fragment.slice(4))) as DecisionReportSummary;
+    if (!data || !["refinance", "purchase", "salary"].includes(data.tool)) return null;
+
+    const { tool, title, basis, summary, source } = data;
+    const isText = (value: unknown) => typeof value === "string" && value.trim().length > 0 && value.length <= 500;
+    if (![title, basis, summary, source].every(isText)) return null;
+    return { tool, title, basis, summary, source };
+  } catch {
+    return null;
+  }
+}

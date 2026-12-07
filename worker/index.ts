@@ -1,6 +1,7 @@
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
-import { canOpenPilot, pilotIdPattern, readPilotLicense } from "../lib/widget-pilot";
+import { canOpenPilot, isPilotActive, pilotIdPattern, readPilotLicense } from "../lib/widget-pilot";
+import { decisionAnalyticsDimensions, type DecisionAnalyticsRow } from "../lib/decision-analytics";
 import { checkDataHealth } from "../lib/data-health";
 import { getTodayIso } from "../lib/dates";
 import handler from "vinext/server/app-router-entry";
@@ -73,11 +74,13 @@ const worker = {
         return new Response("Widget bu alan adı için etkin değil.", { status: 403, headers });
       }
 
-      const month = now.toISOString().slice(0, 7);
+      const day = now.toISOString().slice(0, 10);
+      const month = day.slice(0, 7);
       const reserved = await env.DB.prepare(`
-        INSERT INTO widget_pilot_usage (license_id, month, opens) VALUES (?, ?, 1)
-        ON CONFLICT (license_id, month) DO UPDATE SET opens = opens + 1 WHERE opens < ?
-      `).bind(licenseId, month, license.monthlyQuota).run();
+        INSERT INTO widget_pilot_usage (license_id, month, opens, last_open_day) VALUES (?, ?, 1, ?)
+        ON CONFLICT (license_id, month) DO UPDATE SET opens = opens + 1, last_open_day = excluded.last_open_day
+        WHERE opens < ?
+      `).bind(licenseId, month, day, license.monthlyQuota).run();
       if (!reserved.meta.changes) {
         headers.set("Content-Security-Policy", `frame-ancestors ${license.origin}`);
         return new Response("Widget’ın bu ayki açılış kotası doldu.", { status: 429, headers });
@@ -99,19 +102,42 @@ const worker = {
       const id = url.searchParams.get("license") ?? "";
       if (!pilotIdPattern.test(id)) return Response.json({ error: "invalid_license" }, { status: 400 });
       const now = new Date();
-      const month = now.toISOString().slice(0, 7);
+      const endDay = now.toISOString().slice(0, 10);
+      const month = endDay.slice(0, 7);
+      const startDay = new Date(now.getTime() - 29 * 86_400_000).toISOString().slice(0, 10);
       const settings = readPilotLicense(env.WIDGET_PILOT_LICENSES, id, null);
-      const usage = await env.DB.prepare(
-        "SELECT month, opens FROM widget_pilot_usage WHERE license_id = ? ORDER BY month DESC LIMIT 12"
-      ).bind(id).all<{ month: string; opens: number }>();
-      const opens = usage.results.find((row) => row.month === month)?.opens ?? 0;
+      const { results } = await env.DB.prepare(`
+        WITH monthly AS (
+          SELECT month AS period, opens FROM widget_pilot_usage WHERE license_id = ?1
+          ORDER BY month DESC LIMIT 12
+        )
+        SELECT 'month' AS bucket, period, opens FROM monthly
+        UNION ALL
+        SELECT 'day' AS bucket, day AS period, opens FROM widget_pilot_daily_usage
+        WHERE license_id = ?1 AND day BETWEEN ?2 AND ?3
+        ORDER BY period DESC
+      `).bind(id, startDay, endDay).all<{ bucket: "month" | "day"; period: string; opens: number }>();
+      const usage: { month: string; opens: number }[] = [];
+      const days: { day: string; opens: number }[] = [];
+      for (const row of results) {
+        if (row.bucket === "month") usage.push({ month: row.period, opens: row.opens });
+        else days.push({ day: row.period, opens: row.opens });
+      }
+      const opens = usage.find((row) => row.month === month)?.opens ?? 0;
       return Response.json({
         license: id,
-        usage: usage.results,
+        usage,
+        period: {
+          startDay,
+          endDay,
+          opens: days.reduce((sum, row) => sum + row.opens, 0),
+          days,
+        },
         month,
         opens,
         settings,
-        active: settings !== null && Date.parse(settings.expiresAt) > now.getTime(),
+        active: settings !== null && isPilotActive(settings, now),
+        scheduled: settings?.startsAt !== undefined && Date.parse(settings.startsAt) > now.getTime(),
         remaining: settings ? Math.max(0, settings.monthlyQuota - opens) : null,
       }, { headers: { "Cache-Control": "no-store" } });
     }
@@ -124,21 +150,24 @@ const worker = {
     if (url.pathname === "/api/analytics" && request.method === "POST") {
       const eventTypes = new Set(["page_view", "seo_page_view", "seo_tool_opened", "guide_choice", "calculation_started", "calculation_completed", "calculation_failed", "opportunity_completed", "share_started", "shared_link_opened", "shared_link_converted", "content_exported", "pro_interest", "pro_demo_used", "pricing_cta_clicked", "campaign_opened", "campaign_copy", "campaign_studio_opened", "campaign_completed", "campaign_content_created", "campaign_shared", "widget_demo_used", "widget_embed_copied", "widget_quote_started", "widget_quote_submitted", "scenario_saved", "scenario_opened", "scenario_compared", "scenario_deleted", "scenario_backup_exported", "scenario_backup_imported", "scenario_pinned", "scenario_note_saved", "scenario_report_printed", "decision_report_opened", "decision_report_copied", "decision_result_ready", "decision_result_reported", "decision_completed", "feature_used", "feature_returned", "feature_cohort_started", "feature_cohort_returned", "organic_session_started", "organic_session_completed"]);
       const safeValue = /^[a-z0-9_-]{1,32}$/;
-      let payload: Record<string, unknown>;
+      let payload: unknown;
       try {
-        payload = await request.json() as Record<string, unknown>;
+        payload = await request.json();
       } catch {
         return Response.json({ ok: false }, { status: 400 });
       }
-      const { eventType, category, source } = payload;
+      if (!payload || typeof payload !== "object") return Response.json({ ok: false }, { status: 400 });
+      const { eventType, category, source, device, surface } = payload as Record<string, unknown>;
       if (typeof eventType !== "string" || !eventTypes.has(eventType) || typeof category !== "string" || !safeValue.test(category)) {
         return Response.json({ ok: false }, { status: 400 });
       }
+      const dimensions = decisionAnalyticsDimensions(eventType, category, device, surface);
       const normalizedSource = typeof source === "string" && safeValue.test(source) ? source : "direct";
       await env.DB.prepare(`
-        INSERT INTO analytics_events (event_type, category, source, occurred_at)
-        VALUES (?, ?, ?, ?)
-      `).bind(eventType, category, normalizedSource, Math.floor(Date.now() / 1000)).run();
+        INSERT INTO analytics_events (event_type, category, source, occurred_at, decision_tool, decision_surface, decision_device)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).bind(eventType, category, normalizedSource, Math.floor(Date.now() / 1000),
+        dimensions?.tool ?? null, dimensions?.surface ?? null, dimensions?.device ?? null).run();
       return Response.json({ ok: true }, { status: 201 });
     }
 
@@ -234,7 +263,7 @@ const worker = {
       const userEmail = request.headers.get("oai-authenticated-user-email")?.trim().toLocaleLowerCase("en-US");
       const ownerEmail = env.OWNER_EMAIL?.trim().toLocaleLowerCase("en-US");
       if (!ownerEmail || !userEmail || userEmail !== ownerEmail) return Response.json({ error: "forbidden" }, { status: 403 });
-      const [totalsResult, dailyResult, sourcesResult, segmentsResult, toolsResult, seoPagesResult, feedbackResult, commentsResult, creatorLeadsResult, campaignsResult, widgetLeadsResult, decisionCountsResult, featureUsageResult, retentionResult, organicResult] = await Promise.all([
+      const [totalsResult, dailyResult, sourcesResult, segmentsResult, toolsResult, seoPagesResult, feedbackResult, commentsResult, creatorLeadsResult, campaignsResult, widgetLeadsResult, decisionCountsResult, decisionDevicesResult, featureUsageResult, retentionResult, organicResult] = await Promise.all([
         env.DB.prepare(`SELECT event_type, COUNT(*) AS total FROM analytics_events GROUP BY event_type`).all<{ event_type: string; total: number }>(),
         env.DB.prepare(`
           SELECT date(occurred_at, 'unixepoch') AS day,
@@ -261,6 +290,12 @@ const worker = {
           WHERE occurred_at >= unixepoch('now', '-30 days')
             AND event_type IN ('calculation_started', 'calculation_completed', 'calculation_failed', 'scenario_saved', 'decision_report_opened', 'decision_report_copied', 'scenario_report_printed', 'decision_result_ready', 'decision_result_reported', 'decision_completed')
           GROUP BY event_type`).all<{ event_type: string; total: number }>(),
+        env.DB.prepare(`SELECT decision_tool AS tool, decision_surface AS surface, decision_device AS device,
+            event_type, COUNT(*) AS total
+          FROM analytics_events WHERE occurred_at >= unixepoch('now', '-30 days')
+            AND decision_tool IS NOT NULL AND decision_surface IS NOT NULL AND decision_device IS NOT NULL
+          GROUP BY decision_tool, decision_surface, decision_device, event_type
+          ORDER BY decision_tool, decision_surface, decision_device, event_type`).all<DecisionAnalyticsRow>(),
         env.DB.prepare(`SELECT category,
             SUM(CASE WHEN event_type = 'feature_used' THEN 1 ELSE 0 END) AS firstUses,
             SUM(CASE WHEN event_type = 'feature_returned' THEN 1 ELSE 0 END) AS returns
@@ -287,6 +322,7 @@ const worker = {
         organicSearch: organicResult.results,
         featureRetention: Object.fromEntries(retentionResult.results.map((row) => [row.category, { enrolled: Number(row.enrolled), returned: Number(row.returned) }])),
         featureUsage: Object.fromEntries(featureUsageResult.results.map((row) => [row.category, { firstUses: Number(row.firstUses), returns: Number(row.returns) }])),
+        decisionDevices: decisionDevicesResult.results.map((row: DecisionAnalyticsRow) => ({ ...row, total: Number(row.total) })),
         decisionCounts: Object.fromEntries(decisionCountsResult.results.map((row) => [row.event_type, Number(row.total)])),
         totals: Object.fromEntries(totalsResult.results.map((row) => [row.event_type, Number(row.total)])),
         daily: dailyResult.results.map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, key === "day" ? value : Number(value)]))),

@@ -21,3 +21,23 @@ test("calculates reserve goal from expenses and debt, with no target for zero ou
   assert.deepEqual(reserveGoalProgress(profile, 4), { target: 100000, remaining: 50000, ratio: 0.5 });
   assert.equal(reserveGoalProgress({ ...profile, expenses: 0, debt: 0 }, 4), null);
 });
+
+test("round-trips a dedicated profile backup and preserves local months and goals", async () => {
+  const { createProfileBackup, parseProfileBackup, mergeProfileBackup } = await import("../lib/financial-profile.ts");
+  const local = { income: 45000, expenses: 20000, debt: 0, reserve: 10000 };
+  const imported = { profiles: { "2026-11": { ...local, income: 40000 }, "2026-12": { ...local, income: 50000 } }, goal: 6 };
+  assert.deepEqual(parseProfileBackup(createProfileBackup(imported)), imported);
+  assert.deepEqual(mergeProfileBackup({ profiles: { "2026-12": local }, goal: 3 }, imported), {
+    profiles: { "2026-11": imported.profiles["2026-11"], "2026-12": local }, goal: 3, added: 1, goalAdded: false,
+  });
+  assert.equal(mergeProfileBackup({ profiles: {}, goal: null }, imported).goalAdded, true);
+});
+
+test("rejects an unrelated or partially invalid backup instead of importing its valid fragment", async () => {
+  const { createProfileBackup, parseProfileBackup } = await import("../lib/financial-profile.ts");
+  const profile = { income: 20000, expenses: 10000, debt: 0, reserve: 50000 };
+  assert.equal(parseProfileBackup('{"app":"Para Hesaplayıcı","version":1,"scenarios":[]}'), null);
+  assert.equal(parseProfileBackup(createProfileBackup({ profiles: { "2026-11": profile, "2026-12": { ...profile, debt: -1 } }, goal: 6 })), null);
+  assert.equal(parseProfileBackup(createProfileBackup({ profiles: {}, goal: 61 })), null);
+  assert.equal(parseProfileBackup(createProfileBackup({ profiles: {}, goal: 3 }).replace('"version": 1', '"version": 2')), null);
+});

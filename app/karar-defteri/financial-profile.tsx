@@ -1,38 +1,114 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent } from "react";
 import { trackFeatureUsage } from "../feature-usage";
 import MonthlyPurchasingPower from "./monthly-purchasing-power";
 import { getTodayIso } from "../../lib/dates";
-import { financialProfileKey, latestProfile, profileFields, readProfiles, readReserveGoal, reserveGoalKey, reserveGoalProgress, summarizeProfile, type Profile } from "../../lib/financial-profile";
+import { createProfileBackup, financialProfileKey, mergeProfileBackup, parseProfileBackup, profileBackupMaxBytes, latestProfile, profileFields, readProfiles, readReserveGoal, reserveGoalKey, reserveGoalProgress, summarizeProfile, type Profile } from "../../lib/financial-profile";
 
 const money = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 2 });
 const monthFormat = new Intl.DateTimeFormat("tr-TR", { month: "long", year: "numeric", timeZone: "UTC" });
 const formatMonth = (month: string) => monthFormat.format(new Date(`${month}-01T00:00:00Z`));
 const decimal = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 });
 
-export default function FinancialProfile() {
-  const [currentMonth, setCurrentMonth] = useState("");
-  const [month, setMonth] = useState("");
-  const [profiles, setProfiles] = useState<Record<string, Profile>>({});
-  const [goal, setGoal] = useState<number | null>(null);
-  const [goalInput, setGoalInput] = useState("");
-  const [status, setStatus] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
+const subscribeHydration = () => () => {};
+const isBrowserSnapshot = () => true;
+const isServerSnapshot = () => false;
 
-  useEffect(() => {
-    const today = getTodayIso().slice(0, 7);
-    setCurrentMonth(today);
-    setMonth(today);
-    try {
-      setProfiles(readProfiles(localStorage.getItem(financialProfileKey)));
-      const savedGoal = readReserveGoal(localStorage.getItem(reserveGoalKey));
-      setGoal(savedGoal);
-      setGoalInput(savedGoal === null ? "" : String(savedGoal));
-    } catch {
-      setStatus("Tarayıcı depolamasına erişilemedi.");
+function readInitialProfile() {
+  try {
+    return {
+      profiles: readProfiles(localStorage.getItem(financialProfileKey)),
+      goal: readReserveGoal(localStorage.getItem(reserveGoalKey)),
+      status: "",
+    };
+  } catch {
+    return { profiles: {}, goal: null, status: "Tarayıcı depolamasına erişilemedi." };
+  }
+}
+
+export default function FinancialProfile() {
+  const hydrated = useSyncExternalStore(subscribeHydration, isBrowserSnapshot, isServerSnapshot);
+
+  return (
+    <section className="financial-profile" aria-labelledby="financial-profile-title">
+      <h2 id="financial-profile-title">Finansal Fotoğraf</h2>
+      <p>Her ay değişen tutarları güncelle. Kayıtların bu tarayıcıda saklanır.</p>
+      {hydrated && <FinancialProfileFields />}
+    </section>
+  );
+}
+
+function FinancialProfileFields() {
+  const [currentMonth] = useState(() => getTodayIso().slice(0, 7));
+  const [initial] = useState(readInitialProfile);
+  const [month, setMonth] = useState(currentMonth);
+  const [profiles, setProfiles] = useState<Record<string, Profile>>(initial.profiles);
+  const [goal, setGoal] = useState<number | null>(initial.goal);
+  const [goalInput, setGoalInput] = useState(initial.goal === null ? "" : String(initial.goal));
+  const [status, setStatus] = useState(initial.status);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [backupStatus, setBackupStatus] = useState("");
+  const [importing, setImporting] = useState(false);
+  const backupInput = useRef<HTMLInputElement>(null);
+
+  function exportBackup() {
+    const blob = new Blob([createProfileBackup({ profiles, goal })], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `para-hesaplayici-finansal-fotograf-${getTodayIso()}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setBackupStatus("Finansal Fotoğraf yedeği hazır.");
+  }
+
+  async function importBackup(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (file.size > profileBackupMaxBytes) {
+      setBackupStatus("Finansal Fotoğraf yedeği en fazla 1 MB olabilir.");
+      return;
     }
-  }, []);
+
+    setImporting(true);
+    try {
+      const imported = parseProfileBackup(await file.text());
+      if (!imported) {
+        setBackupStatus("Bu dosya geçerli bir Finansal Fotoğraf yedeği değil.");
+        return;
+      }
+
+      const existingGoal = localStorage.getItem(reserveGoalKey);
+      const current = {
+        profiles: readProfiles(localStorage.getItem(financialProfileKey)),
+        goal: readReserveGoal(existingGoal),
+      };
+      const merged = mergeProfileBackup(current, imported);
+      if (merged.goalAdded) localStorage.setItem(reserveGoalKey, String(merged.goal));
+      try {
+        if (merged.added) localStorage.setItem(financialProfileKey, JSON.stringify(merged.profiles));
+      } catch (error) {
+        if (merged.goalAdded && localStorage.getItem(reserveGoalKey) === String(merged.goal)) {
+          if (existingGoal === null) localStorage.removeItem(reserveGoalKey);
+          else localStorage.setItem(reserveGoalKey, existingGoal);
+        }
+        throw error;
+      }
+
+      setProfiles(merged.profiles);
+      setGoal(merged.goal);
+      if (merged.goalAdded) setGoalInput(String(merged.goal));
+      const updated = [merged.added ? `${merged.added} yeni ay` : "", merged.goalAdded ? "fon hedefi" : ""].filter(Boolean);
+      setBackupStatus(updated.length ? `${updated.join(" ve ")} geri yüklendi.` : "Eklenecek yeni ay veya fon hedefi yok.");
+    } catch {
+      setBackupStatus("Yedek geri yüklenemedi. Dosyayı ve tarayıcı depolamasını kontrol et.");
+    } finally {
+      setImporting(false);
+    }
+  }
+
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -111,9 +187,7 @@ export default function FinancialProfile() {
   }
 
   return (
-    <section className="financial-profile" aria-labelledby="financial-profile-title">
-      <h2 id="financial-profile-title">Finansal Fotoğraf</h2>
-      <p>Her ay değişen tutarları güncelle. Kayıtların bu tarayıcıda saklanır.</p>
+    <>
       {history.length > 0 && <label className="financial-profile-month">
         Görüntülenen ay
         <select value={month} onChange={(event) => selectMonth(event.target.value)}>
@@ -177,7 +251,19 @@ export default function FinancialProfile() {
           </> : <button type="button" onClick={() => setConfirmDelete(true)}>Finansal Fotoğraf kayıtlarını sil</button>}
         </div>
       )}
+      <div className="notebook-backup">
+        <div>
+          <strong>Finansal Fotoğrafı yedekle</strong>
+          <p>Dosya aylık tutarlarını ve fon hedefini içerir. Geri yükleme mevcut kayıtlarının üzerine yazmaz.</p>
+        </div>
+        <div>
+          <button type="button" disabled={!history.length && goal === null} onClick={exportBackup}>Profil yedeğini indir</button>
+          <button type="button" disabled={importing} onClick={() => backupInput.current?.click()}>Profil yedeğini geri yükle</button>
+          <input ref={backupInput} type="file" accept=".json,application/json" aria-label="Finansal Fotoğraf yedek dosyası" onChange={(event) => void importBackup(event)} />
+          <span role="status">{backupStatus}</span>
+        </div>
+      </div>
       <p role="status">{status}</p>
-    </section>
+    </>
   );
 }
