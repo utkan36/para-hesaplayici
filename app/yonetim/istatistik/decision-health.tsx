@@ -1,12 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { decisionStages, decisionTools, type DecisionAnalyticsRow } from "../../../lib/decision-analytics";
 import type { DataHealthRow } from "../../../lib/data-health";
 
 type Counts = Record<string, number>;
 const statusLabels = { current: "Güncel", stale: "Gecikmiş veri", unavailable: "Veri alınamadı" };
 const format = new Intl.NumberFormat("tr-TR");
+const percent = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 1 });
+
+function formatEventRatio(events: number, total: number) {
+  return total > 0 ? percent.format(events / total) : "—";
+}
 const steps = [
   ["calculation_started", "Başlatılan hesap"],
   ["calculation_completed", "Alınan sonuç"],
@@ -32,9 +37,26 @@ const breakdownColumns = [
 ] as const;
 
 export default function DecisionHealth({ counts, devices }: { counts: Counts; devices: DecisionAnalyticsRow[] }) {
+  const deviceTable = useRef<HTMLTableElement>(null);
   const [health, setHealth] = useState<{ checkedAt: string; rows: DataHealthRow[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+
+  function exportDeviceStats() {
+    const table = deviceTable.current;
+    if (!table) return;
+
+    const lines = Array.from(table.rows, (row) =>
+      Array.from(row.cells, (cell) => `"${(cell.textContent ?? "").replaceAll('"', '""')}"`).join(","),
+    );
+    const file = new Blob(["\uFEFF", lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `karar-araclari-son-30-gun-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   async function refresh() {
     setLoading(true);
@@ -63,23 +85,41 @@ export default function DecisionHealth({ counts, devices }: { counts: Counts; de
         </div>
       </section>
       <section className="stats-panel">
-        <div><span>Son 30 gün</span><h2>Ekran boyutuna göre karar adımları</h2></div>
+        <div className="stats-panel-heading">
+          <div><span>Son 30 gün</span><h2>Ekran boyutuna göre karar adımları</h2></div>
+          {devices.length > 0 && <button className="stats-export-button" type="button" onClick={exportDeviceStats}>CSV indir</button>}
+        </div>
         <p>Dar ekran, olay anında 720 px ve altıdır. Tablo, ölçümün başladığı tarihten itibaren olay sayılarını gösterir. Bir rapor bağlantısını alan kişi de rapordan kayıt veya yazdırma başlatabilir.</p>
+        <p>Sonuç oranı, sonuç sayısının başlatılan hesaplara oranıdır. İlk rapor ve tamamlanan karar oranları sonuç sayısına göre hesaplanır. Oranlar, aynı araç ve ekran boyutundaki toplam olay sayılarına dayanır. Tekil kullanıcı veya oturum bazında eşleme yapılmaz. Payda sıfırsa çizgi gösterilir.</p>
         {devices.length > 0 ? (
-          <div className="stats-table"><table>
-            <thead><tr><th scope="col">Araç</th><th scope="col">Ekran</th>{breakdownColumns.map(([label]) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+          <div className="stats-table"><table ref={deviceTable}>
+            <thead><tr>
+              <th scope="col">Araç</th><th scope="col">Ekran</th>
+              {breakdownColumns.map(([label]) => <th key={label} scope="col">{label}</th>)}
+              <th scope="col">Sonuç oranı</th>
+              <th scope="col">İlk rapor oranı</th>
+              <th scope="col">Tamamlanan karar oranı</th>
+            </tr></thead>
             <tbody>
               {Object.entries(decisionTools).flatMap(([tool, label]) =>
-                Object.entries(deviceLabels).map(([device, deviceLabel]) => (
-                  <tr key={`${tool}-${device}`}>
-                    <th scope="row">{label}</th><td>{deviceLabel}</td>
-                    {breakdownColumns.map(([column, eventType, surface]) => (
-                      <td key={column}>{format.format(devices.find((row) =>
-                        row.tool === tool && row.device === device && row.event_type === eventType && row.surface === surface,
-                      )?.total ?? 0)}</td>
-                    ))}
-                  </tr>
-                )),
+                Object.entries(deviceLabels).map(([device, deviceLabel]) => {
+                  const rows = devices.filter((row) => row.tool === tool && row.device === device);
+                  const count = (eventType: DecisionAnalyticsRow["event_type"], surface: DecisionAnalyticsRow["surface"] = "calculator") =>
+                    rows.find((row) => row.event_type === eventType && row.surface === surface)?.total ?? 0;
+                  const results = count("decision_result_ready");
+
+                  return (
+                    <tr key={`${tool}-${device}`}>
+                      <th scope="row">{label}</th><td>{deviceLabel}</td>
+                      {breakdownColumns.map(([column, eventType, surface]) => (
+                        <td key={column}>{format.format(count(eventType, surface))}</td>
+                      ))}
+                      <td>{formatEventRatio(results, count("calculation_started"))}</td>
+                      <td>{formatEventRatio(count("decision_result_reported"), results)}</td>
+                      <td>{formatEventRatio(count("decision_completed"), results)}</td>
+                    </tr>
+                  );
+                }),
               )}
             </tbody>
           </table></div>
