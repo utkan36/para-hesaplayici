@@ -15,6 +15,7 @@ type CpiResponse = { start?: { indexValue: number; actualPeriod: string }; targe
 type Initial = { oldSalary: string; currentSalary: string; salaryDate: string; oldIndex?: string; currentIndex?: string };
 const money = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumFractionDigits: 0 });
 const monthName = new Intl.DateTimeFormat("tr-TR", { month: "long", timeZone: "UTC" });
+const receivedTime = new Intl.DateTimeFormat("tr-TR", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Istanbul" });
 const percent = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 
 export default function SalaryPurchasingPowerCalculator({ initial, embedded = false }: { initial?: Initial; embedded?: boolean }) {
@@ -31,7 +32,7 @@ export default function SalaryPurchasingPowerCalculator({ initial, embedded = fa
   const lastYear = Number(lastPeriod.slice(0, 4));
   const years = Array.from({ length: lastYear - firstYear + 1 }, (_, index) => lastYear - index);
   const months = salaryMonthsForYear(salaryYear, lastPeriod);
-  const [periods, setPeriods] = useState<{ start: string; target: string } | null>(null);
+  const [periods, setPeriods] = useState<{ start: string; target: string; receivedAt: string } | null>(null);
   const [result, setResult] = useState<SalaryPurchasingPowerResult | null>(() => { try { return initialPeriodIsValid && initial?.oldIndex && initial.currentIndex ? calculateSalaryPurchasingPower(Number(initial.oldSalary), Number(initial.currentSalary), Number(initial.oldIndex), Number(initial.currentIndex)) : null; } catch { return null; } });
   const [indexes, setIndexes] = useState<{ oldIndex: number; currentIndex: number } | null>(() => initialPeriodIsValid && initial?.oldIndex && initial.currentIndex ? { oldIndex: Number(initial.oldIndex), currentIndex: Number(initial.currentIndex) } : null);
   const [error, setError] = useState(initialPeriodIsValid ? "" : "Bağlantıdaki dönem geçersiz. Hesaplamadan önce ay ve yılı kontrol et.");
@@ -64,7 +65,13 @@ export default function SalaryPurchasingPowerCalculator({ initial, embedded = fa
       if (!response.ok || !data.start || !data.target) throw new Error(data.error || "TÜFE verisi alınamadı.");
       const nextIndexes = { oldIndex: data.start.indexValue, currentIndex: data.target.indexValue };
       const next = calculateSalaryPurchasingPower(Number(oldSalary), Number(currentSalary), nextIndexes.oldIndex, nextIndexes.currentIndex);
-      setIndexes(nextIndexes); setPeriods({ start: data.start.actualPeriod, target: data.target.actualPeriod }); setResult(next); setResultVersion((version) => version + 1); if (!embedded) trackAnalyticsEvent("decision_result_ready", "salary", "calculator_result", "calculator"); trackAnalyticsEvent("calculation_completed", "salary", "seo_landing"); trackCampaignEvent("campaign_completed");
+      setIndexes(nextIndexes);
+      setPeriods({
+        start: data.start.actualPeriod,
+        target: data.target.actualPeriod,
+        receivedAt: receivedTime.format(new Date()),
+      });
+      setResult(next); setResultVersion((version) => version + 1); if (!embedded) trackAnalyticsEvent("decision_result_ready", "salary", "calculator_result", "calculator"); trackAnalyticsEvent("calculation_completed", "salary", "seo_landing"); trackCampaignEvent("campaign_completed");
     } catch (caught) { setResult(null); setIndexes(null); setError(caught instanceof Error ? caught.message : "Maaş alım gücü hesaplanamadı."); trackAnalyticsEvent("calculation_failed", "salary", "seo_landing"); }
     finally { setLoading(false); }
   }
@@ -111,5 +118,5 @@ export default function SalaryPurchasingPowerCalculator({ initial, embedded = fa
       assumptions: `Eski net maaş ${money.format(Number(oldSalary))}. Dönem enflasyonu %${percent.format(result.inflationPercent)}. Gerekli maaş, eski net maaşın endeks oranıyla çarpılmasıyla bulunur.`,
       nextStep: "Kira, market ve ulaşım giderlerin genel sepetten farklıysa aynı dönemi kişisel harcama sepetinle de karşılaştır.",
     }}
-  />}<DecisionEvidence source={periods ? <a href="https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB%2BTR/Main%2BMenu/Istatistikler/Enflasyon%2BVerileri/Tuketici%2BFiyatlari">TÜİK TÜFE serisi (TCMB)</a> : "Paylaşılan bağlantıdaki endeks değerleri."} period={periods ? `${periods.start} → ${periods.target}` : "Dönem bilgisi bağlantıda doğrulanamıyor."} method="Alım gücünü koruyan net maaş = eski net maaş × son TÜFE endeksi ÷ eski TÜFE endeksi." assumptions="TÜFE ortalama tüketim sepetini temsil eder. Son açıklanan ay kullanılır ve kişisel harcama sepetiniz farklı bir sonuç verebilir." /><div className="debt-share-actions"><SaveScenarioButton surface={embedded ? undefined : "calculator"} onSaved={() => completeDecision("save")} scenario={{ tool: "salary", title: `${salaryDate} maaş karşılaştırması`, summary: `${money.format(Number(oldSalary))} → ${money.format(Number(currentSalary))}`, metrics: [{ label: "Koruyan maaş", value: money.format(result.requiredSalary) }, { label: "Reel değişim", value: `${result.realChangePercent >= 0 ? "+" : ""}${percent.format(result.realChangePercent)}%` }, { label: "Aylık fark", value: `${result.monthlyDifference >= 0 ? "+" : "−"}${money.format(Math.abs(result.monthlyDifference))}` }], href: resultUrl(result, indexes) }} /><button onClick={() => void copy(result, indexes)} type="button">{copied ? "Bağlantı kopyalandı" : "Bağlantıyı kopyala"}</button><button onClick={() => share(result, indexes)} type="button">WhatsApp&apos;ta paylaş</button></div></div>}</section>;
+  />}<DecisionEvidence source={periods ? <a href="https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB%2BTR/Main%2BMenu/Istatistikler/Enflasyon%2BVerileri/Tuketici%2BFiyatlari">TÜİK TÜFE serisi (TCMB)</a> : "Paylaşılan bağlantıdaki endeks değerleri."} period={periods ? `${periods.start} → ${periods.target}` : "Dönem bilgisi bağlantıda doğrulanamıyor."} receivedAt={periods?.receivedAt} method="Alım gücünü koruyan net maaş = eski net maaş × son TÜFE endeksi ÷ eski TÜFE endeksi." assumptions="TÜFE ortalama tüketim sepetini temsil eder. Hesap, gösterilen TÜFE dönemlerine dayanır. Kişisel harcama sepetin farklı bir sonuç verebilir." /><div className="debt-share-actions"><SaveScenarioButton surface={embedded ? undefined : "calculator"} onSaved={() => completeDecision("save")} scenario={{ tool: "salary", title: `${salaryDate} maaş karşılaştırması`, summary: `${money.format(Number(oldSalary))} → ${money.format(Number(currentSalary))}`, metrics: [{ label: "Koruyan maaş", value: money.format(result.requiredSalary) }, { label: "Reel değişim", value: `${result.realChangePercent >= 0 ? "+" : ""}${percent.format(result.realChangePercent)}%` }, { label: "Aylık fark", value: `${result.monthlyDifference >= 0 ? "+" : "−"}${money.format(Math.abs(result.monthlyDifference))}` }], href: resultUrl(result, indexes) }} /><button onClick={() => void copy(result, indexes)} type="button">{copied ? "Bağlantı kopyalandı" : "Bağlantıyı kopyala"}</button><button onClick={() => share(result, indexes)} type="button">WhatsApp&apos;ta paylaş</button></div></div>}</section>;
 }
