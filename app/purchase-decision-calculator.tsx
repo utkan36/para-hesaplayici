@@ -104,6 +104,8 @@ export default function PurchaseDecisionCalculator() {
             <p>Karşılaştırma süresi, ikinci el değeri ve enflasyon varsayımı iki getiri hesabında aynı.</p>
           </section>}
           <DecisionEvidence
+            inputType="user"
+            period={`${result.months} aylık senaryo`}
             source="Girdiğin fiyat, tahmini ikinci el değeri, net getiri ve enflasyon oranları."
             method="Ayrılan para varsayılan yıllık net getiriyle bileşik büyür. İki seçeneğin dönem sonu değeri aynı enflasyon katsayısıyla bugüne çevrilir."
             assumptions="Peşin alım varsayılır. Ürünü kullanmanın faydası, bakım masrafı ve ilerideki satın alma fiyatı hesaba girmez. Oranlar senaryo boyunca sabittir."
