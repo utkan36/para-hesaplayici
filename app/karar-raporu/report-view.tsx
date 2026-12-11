@@ -55,7 +55,7 @@ export default function DecisionReportView() {
       <p>Bağlantıdaki rapor, oluşturulduğu andaki hesaplama özetidir.</p>
       <div className="decision-report-actions">
         <button type="button" onClick={() => { trackAnalyticsEvent("scenario_report_printed", report.tool, "decision_report", "report"); window.print(); }}>Yazdır veya PDF kaydet</button>
-        <SaveScenarioButton surface="report" key={decisionReportPath(report)} scenario={{
+        <SaveScenarioButton surface="report" key={`save-${decisionReportPath(report)}`} scenario={{
           tool: report.tool,
           title: report.title,
           summary: report.summary,
@@ -66,7 +66,7 @@ export default function DecisionReportView() {
           href: decisionReportPath(report),
         }} />
         <Link href="/karar-defteri">Karar Defteri’ni aç</Link>
-        <ReportShare key={decisionReportPath(report)} report={report} />
+        <ReportShare key={`share-${decisionReportPath(report)}`} report={report} />
       </div>
     </main>
   );
