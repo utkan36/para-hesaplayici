@@ -56,7 +56,16 @@ test("calculates salary purchasing-power gain and loss", () => {
   assert.equal(calculateSalaryPurchasingPower(10_000, 22_000, 100, 200).outcome, "gained");
   assert.equal(calculateSalaryPurchasingPower(10_000, 20_000, 100, 200).outcome, "preserved");
   assert.throws(() => calculateSalaryPurchasingPower(0, 20_000, 100, 200), /sıfırdan büyük/i);
-  assert.throws(() => calculateSalaryPurchasingPower(10_000, 20_000, 200, 100), /karşılaştırılamadı/i);
+  const fractionalSalary = calculateSalaryPurchasingPower(10_000.25, 20_001.75, 100, 200);
+  assert.equal(fractionalSalary.requiredSalary, 20_000.5);
+  assert.equal(fractionalSalary.monthlyDifference, 1.25);
+  const deflation = calculateSalaryPurchasingPower(10_000, 9_000, 200, 160);
+  assert.equal(deflation.requiredSalary, 8_000);
+  assert.equal(deflation.monthlyDifference, 1_000);
+  assert.ok(Math.abs(deflation.inflationPercent + 20) < 0.000001);
+  assert.equal(deflation.outcome, "gained");
+  assert.throws(() => calculateSalaryPurchasingPower(10_000, 20_000, 200, 0), /karşılaştırılamadı/i);
+  assert.throws(() => calculateSalaryPurchasingPower(10_000, 20_000, 200, -100), /karşılaştırılamadı/i);
 });
 
 test("calculates a regular savings plan with real value and target gap", () => {
