@@ -20,7 +20,7 @@ const roles = [{ id: "publisher", name: "Haber / içerik sitesi" }, { id: "finte
 export default function WidgetConfigurator() {
   const [tool, setTool] = useState<WidgetTool>("refinance"); const [brand, setBrand] = useState("Markanız"); const [color, setColor] = useState("#176b4d"); const [device, setDevice] = useState<"desktop" | "mobile">("desktop"); const [copied, setCopied] = useState(false);
   const [company, setCompany] = useState(""); const [email, setEmail] = useState(""); const [website, setWebsite] = useState(""); const [role, setRole] = useState("publisher"); const [plan, setPlan] = useState("branded"); const [message, setMessage] = useState(""); const [consent, setConsent] = useState(false); const [status, setStatus] = useState(""); const [submitting, setSubmitting] = useState(false);
-  const widgetUrl = useMemo(() => `https://para-hesaplayici.utkanyilmaz.chatgpt.site/widget?${new URLSearchParams({ demo: "1", tool, brand: brand || "Markanız", color }).toString()}`, [tool, brand, color]);
+  const widgetUrl = useMemo(() => `/widget?${new URLSearchParams({ demo: "1", tool, brand: brand || "Markanız", color }).toString()}`, [tool, brand, color]);
   const embedCode = pilotEmbedCode("LISANS_KIMLIGI", tool);
   function selectTool(id: WidgetTool) { setTool(id); trackAnalyticsEvent("widget_demo_used", id, "widget_configurator"); }
   async function copyCode() { await navigator.clipboard.writeText(embedCode); trackAnalyticsEvent("widget_embed_copied", tool, "widget_configurator"); setCopied(true); window.setTimeout(() => setCopied(false), 1800); }
